@@ -6,6 +6,9 @@
   <meta name="theme-color" content="#A6192E">
   <meta name="description" content="Sveiki! — интерактивное приложение для изучения латышского языка с нуля: уроки, упражнения, карточки и озвучка. По-русски.">
   <title>Sveiki! — Латышский с нуля</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <script>
     (function () {
       var theme = 'light';
@@ -28,16 +31,29 @@
         <span class="brand-mark">S</span>
         <span class="brand-text">Sveiki!<small>латышский с нуля</small></span>
       </a>
-      <nav class="nav" id="mainNav" aria-label="Разделы"></nav>
       <div class="level-stats" id="levelStats" aria-label="Прогресс по уровням"></div>
-      <button class="icon-btn" id="audioToggle" type="button" aria-label="Переключить автоозвучку" title="Автоозвучка">🔊</button>
-      <button class="icon-btn" id="sfxToggle" type="button" aria-label="Переключить звуковые эффекты" title="Звуковые эффекты">🔔</button>
-      <button class="icon-btn" id="themeToggle" type="button" aria-label="Включить тёмную тему" title="Включить тёмную тему" aria-pressed="false">🌙</button>
-      <button class="sync-btn" id="backupSave" type="button" title="Скачать прогресс в sveiki-backup.json">⬇ Сохранить прогресс</button>
-      <button class="sync-btn" id="backupLoad" type="button" title="Загрузить прогресс из sveiki-backup.json">⬆ Загрузить прогресс</button>
-      <input type="file" id="backupFile" accept=".json,application/json" hidden>
+      <div class="topbar-actions">
+        <button class="icon-btn" id="audioToggle" type="button" aria-label="Переключить автоозвучку" title="Автоозвучка"></button>
+        <button class="icon-btn" id="themeToggle" type="button" aria-label="Включить тёмную тему" title="Включить тёмную тему" aria-pressed="false"></button>
+        <details class="settings-menu">
+          <summary class="icon-btn" aria-label="Настройки и прогресс" title="Настройки и прогресс">
+            <svg class="ui-icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          </summary>
+          <div class="settings-panel">
+            <div class="settings-title">Настройки и профиль</div>
+            <div class="settings-row settings-sfx-row">
+              <span>Звуковые эффекты</span>
+              <button class="icon-btn" id="sfxToggle" type="button" aria-label="Переключить звуковые эффекты" title="Звуковые эффекты"></button>
+            </div>
+            <button class="settings-row" id="backupSave" type="button" title="Скачать прогресс в sveiki-backup.json">⬇ Сохранить прогресс</button>
+            <button class="settings-row" id="backupLoad" type="button" title="Загрузить прогресс из sveiki-backup.json">⬆ Загрузить прогресс</button>
+            <input type="file" id="backupFile" accept=".json,application/json" hidden>
+          </div>
+        </details>
+      </div>
     </div>
   </header>
+  <nav class="nav" id="mainNav" aria-label="Разделы"></nav>
 
   <main id="app" class="app">
     <noscript>
