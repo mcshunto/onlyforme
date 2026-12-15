@@ -916,7 +916,8 @@
       customEntries: {}, // слова, добавленные из фраз и не найденные в словаре
       lastWeeklyTest: null,
       lastWeeklyTestResult: null,
-      lastWeeklyTestPrompt: null
+      lastWeeklyTestPrompt: null,
+      updatedAt: 0
     };
   }
 
@@ -945,6 +946,7 @@
     s.favorites = s.favorites && typeof s.favorites === 'object' && !Array.isArray(s.favorites) ? s.favorites : {};
     s.customEntries = s.customEntries && typeof s.customEntries === 'object' && !Array.isArray(s.customEntries) ? s.customEntries : {};
     if (!s.daily || s.daily.date !== dateStr()) s.daily = { date: dateStr(), xp: 0, newLessons: 0 };
+    s.updatedAt = Number(s.updatedAt) || 0;
     const today = dateStr();
     const yesterday = addDays(today, -1);
     if (s.streak && s.lastStudyDate !== today && s.lastStudyDate !== yesterday) s.streak = 0;
@@ -952,7 +954,193 @@
   }
 
   function saveState() {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) { /* хранилище недоступно */ }
+    state.updatedAt = Date.now();
+    let json = '';
+    try {
+      json = JSON.stringify(state);
+      localStorage.setItem(STORAGE_KEY, json);
+    } catch (e) { /* хранилище недоступно */ }
+    if (json) cloudPushProgress(json);
+  }
+
+  /* ---------- Telegram CloudStorage и бэкап ---------- */
+
+  const TG_KEY_PROGRESS = 'sveiki_progress';
+  const TG_KEY_COUNT = 'sveiki_p_count';
+  const TG_CHUNK_PREFIX = 'sveiki_p_';
+  const TG_MAX_BYTES = 4000;
+
+  function tgCloud() {
+    try {
+      return (window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.CloudStorage) || null;
+    } catch (e) { return null; }
+  }
+
+  function utf8CharBytes(ch) {
+    const cp = ch.codePointAt(0);
+    if (cp < 0x80) return 1;
+    if (cp < 0x800) return 2;
+    if (cp < 0x10000) return 3;
+    return 4;
+  }
+
+  function utf8ByteLength(str) {
+    let n = 0;
+    for (const ch of Array.from(str)) n += utf8CharBytes(ch);
+    return n;
+  }
+
+  // При длинной строке (>4000 символов или >4000 байт) режем на чанки для лимита 4096 байт.
+  function splitCloudChunks(str) {
+    if (str.length <= 4000 && utf8ByteLength(str) <= TG_MAX_BYTES) return [str];
+    const parts = [];
+    let cur = '';
+    let bytes = 0;
+    for (const ch of Array.from(str)) {
+      const b = utf8CharBytes(ch);
+      if (bytes + b > TG_MAX_BYTES && cur) {
+        parts.push(cur);
+        cur = '';
+        bytes = 0;
+      }
+      cur += ch;
+      bytes += b;
+    }
+    if (cur) parts.push(cur);
+    return parts;
+  }
+
+  function tgCloudGet(cs, key) {
+    return new Promise(function (resolve) {
+      try {
+        cs.getItem(key, function (err, value) {
+          resolve(err ? null : (value == null ? null : String(value)));
+        });
+      } catch (e) { resolve(null); }
+    });
+  }
+
+  function tgCloudSet(cs, key, value) {
+    return new Promise(function (resolve) {
+      try {
+        cs.setItem(key, value, function () { resolve(); });
+      } catch (e) { resolve(); }
+    });
+  }
+
+  let cloudPushChain = Promise.resolve();
+
+  function cloudPushProgress(jsonStr) {
+    const cs = tgCloud();
+    if (!cs) return;
+    cloudPushChain = cloudPushChain.then(function () {
+      const parts = splitCloudChunks(jsonStr);
+      let chain = Promise.resolve();
+      if (parts.length <= 1) {
+        chain = chain.then(function () { return tgCloudSet(cs, TG_KEY_PROGRESS, jsonStr); });
+        chain = chain.then(function () { return tgCloudSet(cs, TG_KEY_COUNT, '0'); });
+      } else {
+        parts.forEach(function (part, i) {
+          chain = chain.then(function () { return tgCloudSet(cs, TG_CHUNK_PREFIX + i, part); });
+        });
+        chain = chain.then(function () { return tgCloudSet(cs, TG_KEY_COUNT, String(parts.length)); });
+      }
+      return chain;
+    }).catch(function () {});
+  }
+
+  function cloudFetchProgress() {
+    const cs = tgCloud();
+    if (!cs) return Promise.resolve(null);
+    return tgCloudGet(cs, TG_KEY_COUNT).then(function (countRaw) {
+      const count = parseInt(countRaw || '0', 10) || 0;
+      if (count > 0) {
+        let chain = Promise.resolve([]);
+        for (let i = 0; i < count; i++) {
+          (function (idx) {
+            chain = chain.then(function (parts) {
+              return tgCloudGet(cs, TG_CHUNK_PREFIX + idx).then(function (part) {
+                if (part == null) throw new Error('missing cloud chunk');
+                parts.push(part);
+                return parts;
+              });
+            });
+          })(i);
+        }
+        return chain.then(function (parts) { return parts.join(''); });
+      }
+      return tgCloudGet(cs, TG_KEY_PROGRESS);
+    }).then(function (raw) {
+      if (!raw) return null;
+      try {
+        const parsed = JSON.parse(raw);
+        return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
+      } catch (e) { return null; }
+    });
+  }
+
+  function progressMetrics(obj) {
+    return {
+      completed: obj && obj.completed && typeof obj.completed === 'object' ? Object.keys(obj.completed).length : 0,
+      words: obj && obj.srs && typeof obj.srs === 'object' ? Object.keys(obj.srs).length : 0,
+      updatedAt: Number(obj && obj.updatedAt) || 0
+    };
+  }
+
+  function applyProgressObject(obj, message) {
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(obj)); } catch (e) { /* ignore */ }
+    const next = loadState();
+    Object.keys(state).forEach(function (k) { delete state[k]; });
+    Object.assign(state, next);
+    applyTheme(state.settings.theme);
+    renderRoute();
+    if (message) toast(message);
+  }
+
+  function initCloudSync() {
+    if (!tgCloud()) return;
+    cloudFetchProgress().then(function (cloud) {
+      if (!cloud) return;
+      const c = progressMetrics(cloud);
+      const l = progressMetrics(state);
+      const cloudNewer = c.updatedAt > l.updatedAt;
+      const cloudMore = c.completed > l.completed || c.words > l.words;
+      if (!cloudNewer && !cloudMore) return;
+      applyProgressObject(cloud, 'Прогресс синхронизирован из Telegram');
+    }).catch(function () {});
+  }
+
+  function downloadBackup() {
+    saveState();
+    try {
+      const blob = new Blob([JSON.stringify(state)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'sveiki-backup.json';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1500);
+      toast('Файл sveiki-backup.json сохранён');
+    } catch (e) { toast('Не удалось скачать файл'); }
+  }
+
+  function importBackupFile(file) {
+    const reader = new FileReader();
+    reader.onload = function () {
+      let parsed = null;
+      try { parsed = JSON.parse(String(reader.result || '')); } catch (e) { parsed = null; }
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        toast('Файл не похож на бэкап прогресса');
+        return;
+      }
+      applyProgressObject(parsed, '');
+      saveState();
+      toast(tgCloud() ? 'Прогресс загружен и отправлен в Telegram' : 'Прогресс загружен');
+    };
+    reader.onerror = function () { toast('Не удалось прочитать файл'); };
+    reader.readAsText(file);
   }
 
   const state = loadState();
@@ -5211,6 +5399,19 @@
         toast(state.settings.theme === 'dark' ? 'Включена тёмная тема' : 'Включена светлая тема');
       });
     }
+    const backupSaveBtn = document.getElementById('backupSave');
+    if (backupSaveBtn) backupSaveBtn.addEventListener('click', downloadBackup);
+    const backupLoadBtn = document.getElementById('backupLoad');
+    const backupFileInput = document.getElementById('backupFile');
+    if (backupLoadBtn && backupFileInput) {
+      backupLoadBtn.addEventListener('click', function () { backupFileInput.click(); });
+      backupFileInput.addEventListener('change', function () {
+        if (backupFileInput.files && backupFileInput.files[0]) {
+          importBackupFile(backupFileInput.files[0]);
+          backupFileInput.value = '';
+        }
+      });
+    }
 
     if ('speechSynthesis' in window) {
       loadVoices();
@@ -5220,6 +5421,7 @@
     }
 
     renderRoute();
+    setTimeout(initCloudSync, 300);
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
