@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#A6192E">
+  <meta name="description" content="Sveiki! — интерактивное приложение для изучения латышского языка с нуля: уроки, упражнения, карточки и озвучка. По-русски.">
+  <title>Sveiki! — Латышский с нуля</title>
+  <script>
+    (function () {
+      var theme = 'light';
+      try {
+        var saved = JSON.parse(localStorage.getItem('sveiki-latvian-v1') || 'null');
+        if (saved && saved.settings && saved.settings.theme === 'dark') theme = 'dark';
+      } catch (e) { /* localStorage недоступен — остаётся светлая тема */ }
+      document.documentElement.setAttribute('data-theme', theme);
+      var meta = document.querySelector('meta[name="theme-color"]');
+      if (meta) meta.setAttribute('content', theme === 'dark' ? '#13161c' : '#A6192E');
+    })();
+  </script>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23A6192E'/%3E%3Ctext x='32' y='45' font-size='38' font-family='Arial' font-weight='bold' fill='white' text-anchor='middle'%3ES%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="#/home" aria-label="Sveiki! На главную">
+        <span class="brand-mark">S</span>
+        <span class="brand-text">Sveiki!<small>латышский с нуля</small></span>
+      </a>
+      <nav class="nav" id="mainNav" aria-label="Разделы"></nav>
+      <div class="level-stats" id="levelStats" aria-label="Прогресс по уровням"></div>
+      <button class="icon-btn" id="audioToggle" type="button" aria-label="Переключить автоозвучку" title="Автоозвучка">🔊</button>
+      <button class="icon-btn" id="sfxToggle" type="button" aria-label="Переключить звуковые эффекты" title="Звуковые эффекты">🔔</button>
+      <button class="icon-btn" id="themeToggle" type="button" aria-label="Включить тёмную тему" title="Включить тёмную тему" aria-pressed="false">🌙</button>
+    </div>
+  </header>
+
+  <main id="app" class="app">
+    <noscript>
+      <div class="card" style="margin-top:40px;text-align:center">
+        Для работы приложения включи JavaScript в браузере.
+      </div>
+    </noscript>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script>window.Telegram?.WebApp?.ready(); window.Telegram?.WebApp?.expand();</script>
+</body>
+</html>
