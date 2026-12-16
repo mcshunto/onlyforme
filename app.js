@@ -29,6 +29,21 @@
   const COMBO_MILESTONES = [3, 5, 10];
   const WEEKLY_TEST_SIZE = 15;
   const WEEKLY_TEST_INTERVAL_DAYS = 7;
+  // 15 заданий недельного теста: 4 аудирования, 3 перевода LV → RU,
+  // 5 активных переводов RU → LV и 3 задания на контекст/грамматику.
+  // В сумме 8 свежих и 7 ранних тем — баланс 50/50 с учётом нечётного числа.
+  const WEEKLY_SKILL_PLAN = [
+    { key: 'listening', recent: 2, old: 2 },
+    { key: 'lv-ru', recent: 2, old: 1 },
+    { key: 'ru-lv', recent: 3, old: 2 },
+    { key: 'context', recent: 1, old: 2 }
+  ];
+  const WEEKLY_SKILL_LABELS = {
+    listening: 'Аудирование',
+    'lv-ru': 'Перевод LV → RU',
+    'ru-lv': 'Активный перевод RU → LV',
+    context: 'Контекст и грамматика'
+  };
   const CUSTOM_ENTRY_PREFIX = 'custom|';
   // Реальный уровень: крупные ступени A0 → A1 → A2 по 100-балльной шкале.
   const REAL_LEVEL_STEPS = [
@@ -563,6 +578,62 @@
       .trim();
   }
 
+  // В русских переводах в скобках часто дана грамматическая пометка:
+  // «они (мужчины / смешанная группа)». Для проверки ввода она не важна.
+  function stripParentheticalNotes(value) {
+    let text = String(value == null ? '' : value);
+    let previous;
+    do {
+      previous = text;
+      text = text.replace(/[（(][^()（）]*[）)]/g, ' ');
+    } while (text !== previous);
+    return text;
+  }
+
+  function containsCyrillic(value) {
+    return /[а-яё]/i.test(String(value == null ? '' : value));
+  }
+
+  // Разделяет перевод на основное значение и мелкую грамматическую пометку.
+  function splitTranslationNote(value) {
+    const original = String(value == null ? '' : value).trim();
+    const notes = [];
+    if (!original) return { main: '', note: '' };
+    let main = original;
+    let previous;
+    do {
+      previous = main;
+      main = main.replace(/\s*[（(]([^()（）]*)[）)]\s*/g, function (match, note) {
+        const clean = String(note || '').trim();
+        if (clean) notes.push(clean);
+        return ' ';
+      });
+    } while (main !== previous);
+    main = main.replace(/\s+/g, ' ').replace(/\s*[,;]\s*$/, '').trim();
+    return {
+      main: main || original,
+      note: main ? notes.join(' · ') : ''
+    };
+  }
+
+  function translationInlineHtml(value) {
+    const parts = splitTranslationNote(value);
+    return esc(parts.main) + (parts.note
+      ? ' <span class="translation-note">' + esc(parts.note) + '</span>'
+      : '');
+  }
+
+  function russianTranslationVariants(value) {
+    const text = stripParentheticalNotes(value);
+    const full = normalizeText(text);
+    if (!full) return [];
+    const parts = text
+      .split(/[,;/]+/)
+      .map(function (part) { return normalizeText(part); })
+      .filter(Boolean);
+    return parts.length > 1 ? [full].concat(parts) : [full];
+  }
+
   const DIACRITICS_MAP = {
     'ā': 'a', 'č': 'c', 'ē': 'e', 'ģ': 'g', 'ī': 'i', 'ķ': 'k',
     'ļ': 'l', 'ņ': 'n', 'š': 's', 'ū': 'u', 'ž': 'z'
@@ -600,12 +671,186 @@
     { key: 'big', translation: 'большой', words: ['liels', 'milzīgs'] },
     { key: 'small', translation: 'маленький', words: ['mazs', 'sīks'] },
     { key: 'understand', translation: 'понимаю', words: ['saprotu', 'skaidrs'] },
-    { key: 'name', translation: 'меня зовут', words: ['mans vārds ir', 'mani sauc'] }
+    { key: 'name', translation: 'меня зовут', words: ['mans vārds ir', 'mani sauc'] },
+    // Вежливые и разговорные формы знакомства и типичные пары «ты / вы».
+    {
+      key: 'ask-name', translation: 'как тебя / вас зовут',
+      words: ['kā jūs saucat', 'kā tevi sauc', 'kā jūs sauc'],
+      forms: ['kā saucat', 'kā tevi sauc', 'kā sauc']
+    },
+    {
+      key: 'how-are-you', translation: 'как дела',
+      words: ['kā tev iet', 'kā jums iet', 'kā tev klājas', 'kā jums klājas'],
+      forms: ['kā iet', 'kā klājas', 'kā tev iet', 'kā jums iet', 'kā tev klājas', 'kā jums klājas']
+    },
+    { key: 'you-dative', translation: 'тебе / вам', words: ['tev', 'jums'] },
+    { key: 'your', translation: 'твой / ваш', words: ['tavs', 'jūsu'] },
+    { key: 'apology', translation: 'извини / извините', words: ['piedod', 'piedodiet', 'atvainojiet'] },
+    {
+      key: 'can-question', translation: 'можешь / можете',
+      words: ['vai tu vari', 'vai jūs varat'],
+      forms: ['vai vari', 'vai varat']
+    },
+    {
+      key: 'where-live', translation: 'где живёшь / живёте',
+      words: ['kur tu dzīvo', 'kur jūs dzīvojat'],
+      forms: ['kur dzīvo', 'kur dzīvojat']
+    },
+    {
+      key: 'where-from', translation: 'откуда ты / вы',
+      words: ['no kurienes tu esi', 'no kurienes jūs esat'],
+      forms: ['no kurienes esi', 'no kurienes esat']
+    },
+    {
+      key: 'speak-latvian', translation: 'говоришь / говорите по-латышски',
+      words: ['vai tu runā latviski', 'vai jūs runājat latviski'],
+      forms: ['vai runā latviski', 'vai runājat latviski']
+    }
   ];
+
+  // Мини-словарь частых служебных и разговорных слов. Он нужен для
+  // однословных карточек, когда в data.js нет отдельного перевода слова:
+  // в «Правильном переводе» показываем именно слово, а полную фразу —
+  // только в нижней плашке «Контекстная фраза».
+  const COMMON_WORD_GLOSSARY = {
+    'protams': 'конечно, разумеется',
+    'jā': 'да',
+    'nē': 'нет',
+    'paldies': 'спасибо',
+    'lūdzu': 'пожалуйста',
+    'sveiki': 'здравствуйте, привет',
+    'labdien': 'добрый день, здравствуйте',
+    'labrīt': 'доброе утро',
+    'labvakar': 'добрый вечер',
+    'čau': 'привет, пока',
+    'atā': 'пока',
+    'kā': 'как',
+    'kas': 'что, кто',
+    'kur': 'где, куда',
+    'kad': 'когда',
+    'kāpēc': 'почему',
+    'cik': 'сколько',
+    'kurš': 'который, кто',
+    'kāds': 'какой, кто-то',
+    'šis': 'этот',
+    'tas': 'тот, это',
+    'tur': 'там, туда',
+    'šeit': 'здесь',
+    'tagad': 'сейчас',
+    'tūlīt': 'сейчас, сразу',
+    'vēl': 'ещё',
+    'jau': 'уже',
+    'tikai': 'только',
+    'ļoti': 'очень',
+    'mazliet': 'немного',
+    'labi': 'хорошо, ладно',
+    'slikti': 'плохо',
+    'var': 'можно, может',
+    'vajag': 'нужно',
+    'nav': 'нет, не имеется',
+    'ir': 'есть, является',
+    'es': 'я',
+    'tu': 'ты',
+    'viņš': 'он',
+    'viņa': 'она',
+    'mēs': 'мы',
+    'jūs': 'вы',
+    'viņi': 'они (мужчины / смешанная группа)',
+    'viņas': 'они (женщины)',
+    'mans': 'мой',
+    'tavs': 'твой',
+    'mūsu': 'наш',
+    'jūsu': 'ваш',
+    'arī': 'тоже, также',
+    'bet': 'но',
+    'un': 'и',
+    'vai': 'ли, или',
+    'jo': 'потому что, ведь',
+    'tāpēc': 'поэтому',
+    'tā': 'так, та',
+    'šādi': 'так, таким образом',
+    'tāpat': 'так же',
+    'varbūt': 'может быть',
+    'droši': 'смело, уверенно',
+    'skaidrs': 'ясно, понятно',
+    'noteikti': 'обязательно, точно',
+    'tieši': 'прямо, именно',
+    'tikko': 'только что',
+    'bieži': 'часто',
+    'reti': 'редко',
+    'vienmēr': 'всегда',
+    'nekad': 'никогда',
+    'šodien': 'сегодня',
+    'rīt': 'завтра',
+    'vakar': 'вчера',
+    'mājās': 'дома',
+    'ārā': 'на улице, наружу',
+    'atpakaļ': 'назад',
+    'tuvu': 'близко',
+    'tālu': 'далеко',
+    'augšā': 'наверху',
+    'lejā': 'внизу',
+    'daudz': 'много',
+    'maz': 'мало',
+    'viss': 'всё',
+    'nekas': 'ничего',
+    'pat': 'даже',
+    'joprojām': 'всё ещё',
+    'gandrīz': 'почти',
+    'kopā': 'вместе, всего',
+    'vienkārši': 'просто',
+    'diezgan': 'довольно, достаточно',
+    'pārāk': 'слишком',
+    'pietiekami': 'достаточно',
+    'piedod': 'извини',
+    'piedodiet': 'извините',
+    'atvainojiet': 'извините',
+    'man': 'мне, у меня',
+    'tev': 'тебе, у тебя',
+    'jums': 'вам, у вас',
+    'mums': 'нам, у нас',
+    'viņam': 'ему, у него',
+    'viņai': 'ей, у неё',
+    'nesaprotu': 'не понимаю',
+    'saprotu': 'понимаю',
+    'runāju': 'говорю',
+    'gribu': 'хочу',
+    'negribu': 'не хочу',
+    'varu': 'могу',
+    'nevaru': 'не могу',
+    'zinu': 'знаю',
+    'nezinu': 'не знаю',
+    'domāju': 'думаю',
+    'šķiet': 'кажется',
+    'patīk': 'нравится',
+    'vajadzētu': 'следовало бы, нужно бы',
+    'vēlos': 'желаю, хочу',
+    'vēlētos': 'хотел(а) бы',
+    'gribētu': 'хотел(а) бы',
+    'varētu': 'мог(ла) бы',
+    'būtu': 'был(а) бы, было бы',
+    'būs': 'будет',
+    'bija': 'был(а), было'
+  };
+  const COMMON_WORD_GLOSSARY_BY_PLAIN = Object.create(null);
+  Object.keys(COMMON_WORD_GLOSSARY).forEach(function (key) {
+    COMMON_WORD_GLOSSARY_BY_PLAIN[stripDiacritics(key)] = COMMON_WORD_GLOSSARY[key];
+  });
 
   function normalizedWords(value) {
     const normalized = stripDiacritics(normalizeText(value));
     return normalized ? normalized.split(' ').filter(Boolean) : [];
+  }
+
+  function commonWordGloss(text) {
+    const words = normalizedWords(text);
+    if (words.length !== 1) return '';
+    const key = normalizeText(text);
+    if (Object.prototype.hasOwnProperty.call(COMMON_WORD_GLOSSARY, key)) {
+      return COMMON_WORD_GLOSSARY[key];
+    }
+    const plain = stripDiacritics(key);
+    return COMMON_WORD_GLOSSARY_BY_PLAIN[plain] || '';
   }
 
   const SYNONYM_WORDS = Object.create(null);
@@ -743,13 +988,22 @@
     return distance / maxLength <= 0.4;
   }
 
-  function checkTyped(input, answer) {
-    const a = normalizeText(input);
-    const b = normalizeText(answer);
+  function checkTyped(input, answer, options) {
+    const opts = options || {};
+    // В русском ответе содержимое скобок — пояснение, а не часть перевода.
+    const ignoreNotes = containsCyrillic(input) || containsCyrillic(answer);
+    const a = normalizeText(ignoreNotes ? stripParentheticalNotes(input) : input);
+    const b = normalizeText(ignoreNotes ? stripParentheticalNotes(answer) : answer);
     const miss = { correct: false, exact: false, synonym: false, variant: false, typo: false, approx: false };
     if (!a) return miss;
     if (a === b) {
       return { correct: true, exact: true, synonym: false, variant: false, typo: false, approx: false };
+    }
+    if (opts.allowAlternatives && containsCyrillic(answer)) {
+      const variants = russianTranslationVariants(answer);
+      if (variants.some(function (variant) { return variant === a; })) {
+        return { correct: true, exact: false, synonym: false, variant: true, typo: false, approx: false };
+      }
     }
     // Тот же ответ без диакритики — это мелкая опечатка, а не ошибка.
     if (stripDiacritics(a) === stripDiacritics(b)) {
@@ -798,6 +1052,23 @@
   let fallbackAudio = null;
   let fallbackPlayback = null;
   let fallbackErrorShown = false;
+  let localAudio = null;
+  const localAudioMissing = Object.create(null);
+
+  function localAudioAvailable() {
+    const map = window.AUDIO_MAP;
+    return !!(map && typeof map === 'object' && Object.keys(map).length);
+  }
+
+  function localAudioHash(text) {
+    const map = window.AUDIO_MAP;
+    if (!map || typeof map !== 'object') return null;
+    const key = normalizeText(text);
+    if (!key || localAudioMissing[key]) return null;
+    const hash = map[key];
+    if (typeof hash !== 'string' || !hash) return null;
+    return { key: key, hash: hash };
+  }
 
   // Строгий приоритет латышского голоса:
   // 1) Microsoft Everita (лучше Online/Natural);
@@ -896,6 +1167,153 @@
     fallbackPlayback = null;
   }
 
+  function stopLocalAudio() {
+    if (!localAudio) return;
+    const audio = localAudio;
+    localAudio = null;
+    try {
+      audio.onended = null;
+      audio.onerror = null;
+      audio.onloadedmetadata = null;
+      audio.pause();
+      if (audio.removeAttribute) audio.removeAttribute('src');
+      if (audio.load) audio.load();
+    } catch (e) { /* аудио уже остановлено */ }
+  }
+
+  function speakWithSystemVoice(value, speed, token) {
+    function useFallback() {
+      if (token !== speechSeq) return;
+      if (!voiceToastShown) {
+        voiceToastShown = true;
+        toast('Латышский голос недоступен — включаю резервную озвучку через интернет');
+      }
+      speakFallbackAudio(value, speed);
+    }
+
+    if (!('speechSynthesis' in window)) {
+      useFallback();
+      return;
+    }
+    // Некоторые браузеры отдают список голосов позже — пробуем подобрать его ещё раз.
+    if (!lvVoice) loadVoices();
+    if (!lvVoice) {
+      useFallback();
+      return;
+    }
+    try {
+      speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(value);
+      utterance.lang = 'lv-LV';
+      if (lvVoice) utterance.voice = lvVoice;
+      utterance.rate = isFinite(speed) && speed > 0 ? speed : 0.9;
+      let started = false;
+      utterance.onstart = function () {
+        started = true;
+        if (token !== speechSeq || !speechFallbackTimer) return;
+        window.clearTimeout(speechFallbackTimer);
+        speechFallbackTimer = null;
+      };
+      utterance.onend = function () {
+        if (token !== speechSeq) return;
+        if (speechFallbackTimer) {
+          window.clearTimeout(speechFallbackTimer);
+          speechFallbackTimer = null;
+        }
+      };
+      utterance.onerror = function (event) {
+        if (token !== speechSeq) return;
+        const errorName = event && event.error ? String(event.error) : '';
+        if (errorName === 'canceled' || errorName === 'interrupted') return;
+        if (speechFallbackTimer) {
+          window.clearTimeout(speechFallbackTimer);
+          speechFallbackTimer = null;
+        }
+        if (!fallbackErrorShown) {
+          fallbackErrorShown = true;
+          toast('Системная озвучка не сработала — включаю резервную через интернет');
+        }
+        if (token === speechSeq) speakFallbackAudio(value, speed);
+      };
+      speechSynthesis.speak(utterance);
+      // Страховка для WebView, где speechSynthesis молча не начинает говорить.
+      speechFallbackTimer = window.setTimeout(function () {
+        speechFallbackTimer = null;
+        if (token !== speechSeq || started) return;
+        try { speechSynthesis.cancel(); } catch (e) { /* ignore */ }
+        if (token === speechSeq) speakFallbackAudio(value, speed);
+      }, 1800);
+    } catch (e) {
+      if (token === speechSeq) useFallback();
+    }
+  }
+
+  // Сначала пытаемся проиграть локальный MP3 из audio_manifest.js.
+  // Если файла нет (или он не открылся), откатываемся на системный голос
+  // и прежнюю резервную озвучку.
+  function playLocalAudio(value, speed, token) {
+    const found = localAudioHash(value);
+    if (!found) return false;
+    const audio = new Audio();
+    const rate = isFinite(speed) && speed > 0 && speed < 0.85 ? 0.7 : 1.0;
+    localAudio = audio;
+    let failed = false;
+
+    function cleanup() {
+      if (localAudio === audio) localAudio = null;
+      audio.onended = null;
+      audio.onerror = null;
+      audio.onloadedmetadata = null;
+    }
+
+    function fail(err) {
+      if (failed || token !== speechSeq) return;
+      failed = true;
+      cleanup();
+      try {
+        audio.pause();
+        if (audio.removeAttribute) audio.removeAttribute('src');
+        if (audio.load) audio.load();
+      } catch (e) { /* ignore */ }
+      const errorName = err && err.name ? String(err.name) : '';
+      // Запрет автозапуска не означает, что файл отсутствует: не кэшируем
+      // такую ошибку, чтобы следующий пользовательский клик снова попробовал MP3.
+      if (errorName !== 'NotAllowedError' && errorName !== 'AbortError') {
+        localAudioMissing[found.key] = true;
+      }
+      if (token === speechSeq) speakWithSystemVoice(value, speed, token);
+    }
+
+    function applyRate() {
+      try {
+        audio.playbackRate = rate;
+        audio.defaultPlaybackRate = rate;
+        if ('preservesPitch' in audio) audio.preservesPitch = true;
+      } catch (e) { /* некоторые WebView не умеют менять скорость */ }
+    }
+
+    audio.onended = function () {
+      if (token === speechSeq) cleanup();
+    };
+    audio.onerror = function () { fail(); };
+    audio.onloadedmetadata = applyRate;
+    audio.preload = 'auto';
+    audio.src = 'audio/' + found.hash + '.mp3';
+    applyRate();
+    try {
+      const promise = audio.play();
+      if (promise && typeof promise.then === 'function') {
+        promise.catch(function (err) {
+          if (err && err.name === 'AbortError') return;
+          fail(err);
+        });
+      }
+    } catch (e) {
+      fail(e);
+    }
+    return true;
+  }
+
   function fallbackTtsUrl(chunk) {
     return 'https://translate.googleapis.com/translate_tts?ie=UTF-8&client=tw-ob&tl=lv&q=' +
       encodeURIComponent(chunk);
@@ -977,72 +1395,13 @@
       speechFallbackTimer = null;
     }
     stopFallbackAudio();
+    stopLocalAudio();
     const token = ++speechSeq;
-
-    function useFallback() {
-      if (token !== speechSeq) return;
-      if (!voiceToastShown) {
-        voiceToastShown = true;
-        toast('Латышский голос недоступен — включаю резервную озвучку через интернет');
-      }
-      speakFallbackAudio(value, speed);
+    if ('speechSynthesis' in window) {
+      try { speechSynthesis.cancel(); } catch (e) { /* ignore */ }
     }
-
-    if (!('speechSynthesis' in window)) {
-      useFallback();
-      return;
-    }
-    // Некоторые браузеры отдают список голосов позже — пробуем подобрать его ещё раз.
-    if (!lvVoice) loadVoices();
-    if (!lvVoice) {
-      useFallback();
-      return;
-    }
-    try {
-      speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(value);
-      utterance.lang = 'lv-LV';
-      if (lvVoice) utterance.voice = lvVoice;
-      utterance.rate = isFinite(speed) && speed > 0 ? speed : 0.9;
-      let started = false;
-      utterance.onstart = function () {
-        started = true;
-        if (token !== speechSeq || !speechFallbackTimer) return;
-        window.clearTimeout(speechFallbackTimer);
-        speechFallbackTimer = null;
-      };
-      utterance.onend = function () {
-        if (token !== speechSeq) return;
-        if (speechFallbackTimer) {
-          window.clearTimeout(speechFallbackTimer);
-          speechFallbackTimer = null;
-        }
-      };
-      utterance.onerror = function (event) {
-        if (token !== speechSeq) return;
-        const errorName = event && event.error ? String(event.error) : '';
-        if (errorName === 'canceled' || errorName === 'interrupted') return;
-        if (speechFallbackTimer) {
-          window.clearTimeout(speechFallbackTimer);
-          speechFallbackTimer = null;
-        }
-        if (!fallbackErrorShown) {
-          fallbackErrorShown = true;
-          toast('Системная озвучка не сработала — включаю резервную через интернет');
-        }
-        if (token === speechSeq) speakFallbackAudio(value, speed);
-      };
-      speechSynthesis.speak(utterance);
-      // Страховка для WebView, где speechSynthesis молча не начинает говорить.
-      speechFallbackTimer = window.setTimeout(function () {
-        speechFallbackTimer = null;
-        if (token !== speechSeq || started) return;
-        try { speechSynthesis.cancel(); } catch (e) { /* ignore */ }
-        if (token === speechSeq) speakFallbackAudio(value, speed);
-      }, 1800);
-    } catch (e) {
-      if (token === speechSeq) useFallback();
-    }
+    if (playLocalAudio(value, speed, token)) return;
+    speakWithSystemVoice(value, speed, token);
   }
 
   function autoSay(text) {
@@ -1134,10 +1493,14 @@
     if (!el) return;
     if (!('speechSynthesis' in window)) {
       el.hidden = false;
-      el.textContent = 'Системная озвучка в этом браузере недоступна — включается резервная озвучка через интернет. Без сети слова можно проговаривать вслух.';
+      el.textContent = localAudioAvailable()
+        ? 'Системная озвучка в этом браузере недоступна — слова, фразы и диалоги урока звучат из локальных MP3-файлов.'
+        : 'Системная озвучка в этом браузере недоступна — включается резервная озвучка через интернет. Без сети слова можно проговаривать вслух.';
     } else if (!lvVoice) {
       el.hidden = false;
-      el.innerHTML = 'Латышский голос в системе не найден. Включена резервная озвучка через интернет (Google Translate TTS) — она работает при подключении к сети. Без сети латышский голос доступен в <b>Microsoft Edge</b> или после добавления языка в настройках Windows.';
+      el.innerHTML = localAudioAvailable()
+        ? 'Латышский системный голос не найден. Основные слова, фразы и диалоги звучат из <b>локальных MP3-файлов</b>; для новых слов включается резервная озвучка через интернет.'
+        : 'Латышский голос в системе не найден. Включена резервная озвучка через интернет (Google Translate TTS) — она работает при подключении к сети. Без сети латышский голос доступен в <b>Microsoft Edge</b> или после добавления языка в настройках Windows.';
     } else {
       el.hidden = true;
     }
@@ -1157,12 +1520,13 @@
       stats: {
         answers: 0, correct: 0, sessions: 0, reviews: 0,
         typedAttempts: 0, typedNoHintCorrect: 0,
-        weeklyTests: 0, weeklyCorrect: 0, weeklyTotal: 0
+        weeklyTests: 0, weeklyCorrect: 0, weeklyTotal: 0, weeklySkipped: 0
       },
       settings: { autoSpeak: true, soundFx: true, theme: 'light', hardcore: false },
       bonuses: { freezes: 0, hintTokens: 0, extraLessonDate: null },
       favorites: {},   // entryId -> true — избранные слова и фразы
       customEntries: {}, // слова, добавленные из фраз и не найденные в словаре
+      mistakeCounts: {}, // entryId -> сколько раз слово/фраза вызывали ошибку или пропуск
       lastWeeklyTest: null,
       lastWeeklyTestResult: null,
       lastWeeklyTestPrompt: null,
@@ -1183,7 +1547,7 @@
     s.stats = Object.assign({
       answers: 0, correct: 0, sessions: 0, reviews: 0,
       typedAttempts: 0, typedNoHintCorrect: 0,
-      weeklyTests: 0, weeklyCorrect: 0, weeklyTotal: 0
+      weeklyTests: 0, weeklyCorrect: 0, weeklyTotal: 0, weeklySkipped: 0
     }, s.stats || {});
     s.settings = Object.assign({ autoSpeak: true, soundFx: true, theme: 'light', hardcore: false }, s.settings || {});
     s.settings.theme = normalizeTheme(s.settings.theme);
@@ -1207,6 +1571,9 @@
     s.srs = s.srs && typeof s.srs === 'object' ? s.srs : {};
     s.favorites = s.favorites && typeof s.favorites === 'object' && !Array.isArray(s.favorites) ? s.favorites : {};
     s.customEntries = s.customEntries && typeof s.customEntries === 'object' && !Array.isArray(s.customEntries) ? s.customEntries : {};
+    s.mistakeCounts = s.mistakeCounts && typeof s.mistakeCounts === 'object' && !Array.isArray(s.mistakeCounts)
+      ? s.mistakeCounts
+      : {};
     if (!s.daily || s.daily.date !== dateStr()) s.daily = { date: dateStr(), xp: 0, newLessons: 0 };
     s.updatedAt = Number(s.updatedAt) || 0;
     reconcileStreakState(s);
@@ -1416,6 +1783,7 @@
 
   const state = loadState();
   let lessonSession = null;
+  let lessonIntroState = null;
   let reviewSession = null;
   let weeklySession = null;
   let xpShopOpen = false;
@@ -1766,7 +2134,10 @@
     if (!entry) return { ru: '', transcription: '', context: null };
     let ru = String(entry.ru || '').trim();
     let transcription = entry.transcription || '';
-    if (!ru) {
+    const glossary = commonWordGloss(entry.lv);
+    if (glossary) {
+      ru = glossary;
+    } else if (!ru) {
       const stem = findStemMatch(entry.lv);
       if (stem && stem.ru) {
         ru = stem.ru;
@@ -1848,7 +2219,7 @@
     if (!key) return null;
     const catalogEntry = findCatalogEntryForText(text);
     if (catalogEntry) {
-      let ru = catalogEntry.ru || '';
+      let ru = catalogEntry.ru || commonWordGloss(catalogEntry.lv) || '';
       const stem = !ru ? findStemMatch(catalogEntry.lv) : null;
       if (stem && stem.ru) ru = stem.ru;
       return {
@@ -1866,7 +2237,7 @@
       return {
         entry: null,
         lv: record.lv,
-        ru: record.ru || '',
+        ru: record.ru || commonWordGloss(record.lv) || '',
         transcription: record.transcription || toRussianTranscription(record.lv),
         context: findContextPhrase(record.lv, lessonId || '')
       };
@@ -1877,7 +2248,7 @@
       return {
         entry: null,
         lv: original,
-        ru: stem.ru || '',
+        ru: commonWordGloss(original) || stem.ru || '',
         transcription: toRussianTranscription(original),
         context: findContextPhrase(original, lessonId || ''),
         stem: stem.lv
@@ -1887,7 +2258,7 @@
     return {
       entry: null,
       lv: original,
-      ru: '',
+      ru: commonWordGloss(original) || '',
       transcription: toRussianTranscription(original),
       context: findContextPhrase(original, lessonId || '')
     };
@@ -2001,6 +2372,28 @@
     if (!state.stats) state.stats = {};
     state.stats.typedAttempts = (state.stats.typedAttempts || 0) + 1;
     if (correct && !usedHint) state.stats.typedNoHintCorrect = (state.stats.typedNoHintCorrect || 0) + 1;
+  }
+
+  function entryMistakeCount(entry) {
+    if (!entry || !entry.id) return 0;
+    const counts = state.mistakeCounts && typeof state.mistakeCounts === 'object' ? state.mistakeCounts : {};
+    const recorded = Math.max(0, Math.floor(Number(counts[entry.id]) || 0));
+    const rec = state.srs && state.srs[entry.id] ? state.srs[entry.id] : null;
+    const lapses = rec ? Math.max(0, Math.floor(Number(rec.lapses) || 0)) : 0;
+    return Math.min(12, recorded + Math.min(6, lapses));
+  }
+
+  function entryMistakeWeight(entry) {
+    return 1 + entryMistakeCount(entry) * 3;
+  }
+
+  function recordEntryMistake(entry) {
+    if (!entry || !entry.id) return;
+    if (!state.mistakeCounts || typeof state.mistakeCounts !== 'object' || Array.isArray(state.mistakeCounts)) {
+      state.mistakeCounts = {};
+    }
+    const current = Math.max(0, Math.floor(Number(state.mistakeCounts[entry.id]) || 0));
+    state.mistakeCounts[entry.id] = Math.min(20, current + 1);
   }
 
   function ratio(part, total) {
@@ -2160,37 +2553,6 @@
     return shuffle(words).concat(shuffle(phrases));
   }
 
-  function selectWeeklyEntries() {
-    const recentIds = recentLessonIds(WEEKLY_TEST_INTERVAL_DAYS);
-    const completedIds = Object.keys(state.completed || {}).filter(function (id) { return !!LESSON_BY_ID[id]; });
-    const recentSet = {};
-    recentIds.forEach(function (id) { recentSet[id] = true; });
-    const oldIds = completedIds.filter(function (id) { return !recentSet[id]; });
-    const recentPool = entriesFromLessonIds(recentIds);
-    const oldPool = entriesFromLessonIds(oldIds);
-    const completedPool = entriesFromLessonIds(completedIds);
-    const used = {};
-    function take(pool, count) {
-      const picked = [];
-      for (let i = 0; i < pool.length && picked.length < count; i++) {
-        const entry = pool[i];
-        if (!entry || used[entry.id]) continue;
-        used[entry.id] = true;
-        picked.push(entry);
-      }
-      return picked;
-    }
-    const recentTarget = Math.ceil(WEEKLY_TEST_SIZE / 2);
-    const oldTarget = WEEKLY_TEST_SIZE - recentTarget;
-    let recent = take(recentPool, recentTarget);
-    let old = take(oldPool, oldTarget);
-    if (old.length < oldTarget) old = old.concat(take(completedPool, oldTarget - old.length));
-    if (recent.length < recentTarget) recent = recent.concat(take(completedPool, recentTarget - recent.length));
-    let picked = recent.concat(old);
-    if (picked.length < WEEKLY_TEST_SIZE) picked = picked.concat(take(CATALOG, WEEKLY_TEST_SIZE - picked.length));
-    return shuffle(picked);
-  }
-
   function unknownWordFormHtml(lessonId, parentId) {
     return '<form class="unknown-word-form" data-unknown-word-form' +
         ' data-lesson-id="' + esc(lessonId || '') + '"' +
@@ -2285,7 +2647,8 @@
     const context = found && found.context ? found.context : null;
     let translation = String(ru || (found && found.ru) || '').trim();
     let translationFromContext = false;
-    if (!translation && context && context.ru) {
+    const singleWord = normalizedWords(word).length === 1;
+    if (!translation && context && context.ru && !singleWord) {
       translation = context.ru;
       translationFromContext = true;
     }
@@ -2600,7 +2963,7 @@
       '<div class="weekly-copy">' +
         '<div class="card-kicker">Weekly Checkup</div>' +
         '<h2>Недельный тест</h2>' +
-        '<p class="weekly-desc">15 заданий: аудирование и ручной ввод без подсказок. 50% — темы последних 7 дней, 50% — ранее пройденные. Результат теста подтверждает твой реальный уровень.</p>' +
+        '<p class="weekly-desc">15 заданий по 4 навыкам: 4 аудирования, 3 перевода LV → RU, 5 активных переводов RU → LV (ручной ввод) и 3 задания на контекст/грамматику. 50% — темы последних 7 дней, 50% — ранние темы с учётом прошлых ошибок. Результат подтверждает твой реальный уровень.</p>' +
         '<p class="muted small">' + esc(status) + '</p>' +
       '</div>' +
       '<div class="weekly-actions">' + badge +
@@ -2966,23 +3329,12 @@
       startLesson(lesson);
       return;
     }
-    app.innerHTML = viewLessonIntro(lesson);
-    updateVoiceBanner();
-    const startBtn = document.getElementById('startLessonBtn');
-    if (startBtn) startBtn.addEventListener('click', function () { startLesson(lesson); });
-    const hardcoreToggle = document.getElementById('hardcoreToggle');
-    if (hardcoreToggle) {
-      hardcoreToggle.addEventListener('change', function () {
-        state.settings.hardcore = !!hardcoreToggle.checked;
-        saveState();
-        if (state.settings.hardcore) {
-          toast('Хардкор включён: начинаем практику без вводного экрана');
-          startLesson(lesson);
-        } else {
-          toast('Хардкор выключен: в начале урока снова будет вводный экран и варианты ответа');
-        }
-      });
-    }
+    lessonIntroState = {
+      lessonId: lesson.id,
+      slide: 0,
+      micro: buildLessonIntroMicroCheck(lesson)
+    };
+    renderLessonIntro(lesson, { scrollTop: true });
   }
 
   function lessonLoreParts(lesson) {
@@ -3102,6 +3454,381 @@
         '<button class="btn btn-primary btn-big" id="startLessonBtn" type="button">Начать практику →</button>' +
         '<span class="muted small">' + lesson.entries.length + ' ' + pluralRu(lesson.entries.length, ['карточка', 'карточки', 'карточек']) + ' · около 5 минут</span>' +
       '</div>';
+  }
+
+  /* ---------- Урок: пошаговый школьный мини-урок ---------- */
+
+  function lessonIntroUnit(lesson) {
+    return lesson && lesson.unitId && UNIT_BY_ID[lesson.unitId] ? UNIT_BY_ID[lesson.unitId] : null;
+  }
+
+  function lessonIntroGoal(lesson) {
+    const subtitle = String(lesson.subtitle || '').trim();
+    if (subtitle) return subtitle;
+    const unit = lessonIntroUnit(lesson);
+    const unitSubtitle = unit && String(unit.subtitle || '').trim();
+    if (unitSubtitle) return unitSubtitle;
+    return 'Разобраться с темой «' + String(lesson.title || 'урок') + '» и применить её в речи.';
+  }
+
+  function lessonIntroScenario(lesson) {
+    const goal = lessonIntroGoal(lesson);
+    const parts = [];
+    function add(value) {
+      const text = String(value || '').trim();
+      if (!text || text === goal || parts.indexOf(text) !== -1) return;
+      parts.push(text);
+    }
+    const unit = lessonIntroUnit(lesson);
+    if (unit) add(unit.subtitle);
+    (lesson.dialogues || []).forEach(function (dialogue) { add(dialogue.context); });
+    if (!parts.length) {
+      lessonLoreParts(lesson).forEach(add);
+    }
+    return parts.slice(0, 4);
+  }
+
+  function buildLessonIntroMicroCheck(lesson) {
+    const entries = (lesson.entries || []).filter(function (entry) { return entry && entry.lv && entry.ru; });
+    let candidate = entries.filter(function (entry) { return entry.kind === 'phrase'; })[0] || entries[0];
+    if (!candidate) {
+      candidate = CATALOG.filter(function (entry) { return entry && entry.lv && entry.ru; })[0];
+    }
+    if (!candidate) return null;
+    const answer = splitTranslationNote(candidate.ru).main;
+    if (!answer) return null;
+    const seen = Object.create(null);
+    seen[normalizeText(answer)] = true;
+    const options = [answer];
+    const distractors = shuffle(CATALOG);
+    for (let i = 0; i < distractors.length && options.length < 4; i++) {
+      const entry = distractors[i];
+      if (!entry || !entry.ru) continue;
+      const value = splitTranslationNote(entry.ru).main;
+      const key = normalizeText(value);
+      if (!key || seen[key]) continue;
+      seen[key] = true;
+      options.push(value);
+    }
+    return {
+      prompt: candidate.lv,
+      kind: candidate.kind,
+      answer: answer,
+      options: shuffle(options),
+      picked: null,
+      attempts: 0,
+      solved: false
+    };
+  }
+
+  function lessonIntroChatRowHtml(lesson, lv, ru, isUser) {
+    if (!lv) return '';
+    return '<div class="slide-chat-row ' + (isUser ? 'user' : 'npc') + '">' +
+      '<div class="slide-chat-avatar" aria-hidden="true">' + (isUser ? '🙋' : '🧑‍🏫') + '</div>' +
+      '<div class="slide-chat-bubble">' +
+        '<div class="slide-chat-role">' + (isUser ? 'Ты' : 'Собеседник') + '</div>' +
+        '<div class="slide-chat-lv">' + lvPhraseHtml(lv, { lessonId: lesson.id }) +
+          '<button class="speak-btn" type="button" data-speak="' + esc(lv) + '" aria-label="Прослушать реплику: ' + esc(lv) + '">🔊</button>' +
+        '</div>' +
+        (ru ? '<div class="slide-chat-ru">' + esc(ru) + '</div>' : '') +
+      '</div>' +
+    '</div>';
+  }
+
+  function lessonIntroDialogueHtml(lesson) {
+    const blocks = [];
+    (lesson.dialogues || []).forEach(function (dialogue) {
+      const rows = (dialogue.steps || []).map(function (step) {
+        if (step.speaker === 'user') {
+          return lessonIntroChatRowHtml(lesson, step.answer, step.prompt || '', true);
+        }
+        return lessonIntroChatRowHtml(lesson, step.lv, step.ru, false);
+      }).join('');
+      if (!rows) return;
+      blocks.push('<div class="slide-dialogue">' +
+        (dialogue.context ? '<div class="slide-dialogue-context">' + esc(dialogue.context) + '</div>' : '') +
+        '<div class="slide-chat">' + rows + '</div>' +
+      '</div>');
+    });
+    if (blocks.length) return blocks.join('');
+    // Если отдельного диалога в уроке нет, показываем живые фразы урока.
+    const phrasesHtml = (lesson.phrases || []).map(function (phrase) {
+      return lessonIntroChatRowHtml(lesson, phrase.lv, phrase.ru, false);
+    }).join('');
+    if (!phrasesHtml) {
+      return '<p class="muted">В этом уроке пока нет диалога — потренируем фразы в практике.</p>';
+    }
+    return '<div class="slide-dialogue">' +
+      '<div class="slide-dialogue-context">Живые фразы урока</div>' +
+      '<div class="slide-chat">' + phrasesHtml + '</div>' +
+    '</div>';
+  }
+
+  function lessonIntroRulesHtml(lesson) {
+    const blocks = [];
+    const seen = Object.create(null);
+    function addRule(title, text, paegle) {
+      const value = String(text || '').trim();
+      const key = normalizeText(value);
+      if (!value || (key && seen[key])) return;
+      if (key) seen[key] = true;
+      blocks.push('<div class="' + (paegle ? 'paegle-note intro-formula' : 'slide-rule') + '">' +
+        '<div class="' + (paegle ? 'paegle-note-title' : 'slide-rule-title') + '">' +
+          (paegle ? '<span aria-hidden="true">📜</span> ' : '') + esc(title) +
+        '</div>' +
+        '<p>' + highlightLvHtml(value) + '</p>' +
+      '</div>');
+    }
+    if (lesson.paegleNote) addRule('Правило Паэглэ · главная формула урока', lesson.paegleNote, true);
+    (lesson.grammar || []).forEach(function (rule) {
+      addRule(rule && rule.title ? rule.title : 'Правило урока', rule && rule.text ? rule.text : '', false);
+    });
+    if (!blocks.length) {
+      blocks.push('<div class="slide-rule"><div class="slide-rule-title">Правило урока</div>' +
+        '<p>Обрати внимание на порядок слов и окончания в примерах урока — они помогут собрать собственные фразы.</p></div>');
+    }
+    return blocks.join('');
+  }
+
+  function lessonIntroMicroHtml(lesson) {
+    const s = lessonIntroState;
+    const micro = s && s.micro;
+    if (!micro) return '';
+    const optionsHtml = micro.options.map(function (option, index) {
+      let cls = 'micro-option';
+      if (micro.solved && option === micro.answer) cls += ' correct';
+      else if (micro.picked === index && option !== micro.answer) cls += ' wrong';
+      return '<button class="' + cls + '" type="button" data-micro-opt="' + index + '"' +
+        (micro.solved ? ' disabled' : '') + '>' + esc(option) + '</button>';
+    }).join('');
+    let feedback = '<div class="micro-feedback">Обязательный вопрос: выбери верный перевод, и откроется следующий шаг.</div>';
+    if (micro.solved) {
+      feedback = '<div class="micro-feedback good" role="status">✓ Верно! Теперь можно переходить к словарю.</div>';
+    } else if (micro.picked != null) {
+      feedback = '<div class="micro-feedback bad" role="status">Пока неверно. Перечитай правило и попробуй ещё раз.</div>';
+    }
+    return '<section class="micro-check">' +
+      '<div class="micro-check-head">' +
+        '<span class="micro-check-badge">Микро-проверка</span>' +
+        '<span class="micro-check-mandatory">обязательно</span>' +
+      '</div>' +
+      '<div class="micro-question">' +
+        '<span class="micro-question-label">Примени правило: ' + (micro.kind === 'phrase' ? 'как переводится фраза?' : 'как переводится слово?') + '</span>' +
+        '<div class="micro-question-lv">' + lvPhraseHtml(micro.prompt, { lessonId: lesson.id }) +
+          '<button class="speak-btn" type="button" data-speak="' + esc(micro.prompt) + '" aria-label="Прослушать вопрос">🔊</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="micro-options">' + optionsHtml + '</div>' +
+      feedback +
+    '</section>';
+  }
+
+  function lessonIntroVocabHtml(lesson) {
+    const list = lesson.items.length ? lesson.items : lesson.phrases;
+    if (!list.length) return '<p class="muted">В уроке пока нет слов для словаря.</p>';
+    return list.map(function (item) {
+      const meaning = resolveEntryMeaning({
+        lv: item.lv,
+        ru: item.ru,
+        transcription: item.transcription,
+        lessonId: lesson.id
+      });
+      const translation = meaning.ru || item.ru || '';
+      const context = meaning.context &&
+        normalizeText(meaning.context.lv) !== normalizeText(item.lv) ? meaning.context : null;
+      // Если словарная единица сама является выражением из нескольких слов,
+      // показываем её как готовую фразу урока, даже когда отдельного контекста нет.
+      const selfPhrase = context || phraseWordTokens(item.lv).length < 2
+        ? null
+        : { lv: item.lv, ru: translation, lessonId: lesson.id };
+      const example = context || selfPhrase;
+      const exampleHtml = example
+        ? '<div class="slide-vocab-example">' +
+            '<div class="slide-vocab-example-label">' + (context ? 'В связке' : 'Фраза урока') + '</div>' +
+            '<div class="slide-vocab-example-lv">' + lvPhraseHtml(example.lv, { lessonId: example.lessonId || lesson.id }) +
+              '<button class="speak-btn" type="button" data-speak="' + esc(example.lv) + '" aria-label="Прослушать пример">🔊</button>' +
+            '</div>' +
+            (example.ru ? '<div class="slide-vocab-example-ru">' + translationInlineHtml(example.ru) + '</div>' : '') +
+          '</div>'
+        : '';
+      return '<div class="slide-vocab-row">' +
+        '<div class="slide-vocab-head">' +
+          '<div class="slide-vocab-lv">' + lvPhraseHtml(item.lv, { lessonId: lesson.id }) +
+            '<button class="speak-btn" type="button" data-speak="' + esc(item.lv) + '" aria-label="Прослушать слово: ' + esc(item.lv) + '">🔊</button>' +
+          '</div>' +
+        '</div>' +
+        phoneticInfoHtml(item.lv, '', item.transcription) +
+        '<div class="slide-vocab-ru">' + (translation ? translationInlineHtml(translation) : '—') + '</div>' +
+        exampleHtml +
+      '</div>';
+    }).join('');
+  }
+
+  function viewLessonIntroSlides(lesson) {
+    const s = lessonIntroState || { slide: 0, micro: null };
+    const slide = Math.max(0, Math.min(2, Number(s.slide) || 0));
+    const done = state.completed[lesson.id];
+    const goal = lessonIntroGoal(lesson);
+    const scenario = lessonIntroScenario(lesson);
+    const unitLabel = lesson.unitTitle ? '<span>·</span><span>' + esc(lesson.unitTitle) + '</span>' : '';
+    const steps = ['Ситуация и диалог', 'Правило у доски', 'Словарь в связках'];
+    const stepsHtml = steps.map(function (title, index) {
+      return '<span class="lesson-slide-step' + (index === slide ? ' active' : '') + '"' +
+        (index === slide ? ' aria-current="step"' : '') + '>' +
+        '<b>' + (index + 1) + '</b>' + esc(title) + '</span>';
+    }).join('');
+    let slideHtml = '';
+    if (slide === 0) {
+      slideHtml = '<div class="slide-section-kicker">Шаг 1 · Ситуация и живой диалог</div>' +
+        '<h2>Цель и сюжет</h2>' +
+        '<div class="slide-goal">' +
+          '<span class="slide-goal-label">🎯 Цель урока</span>' +
+          '<p>' + esc(goal) + '</p>' +
+        '</div>' +
+        (scenario.length
+          ? '<div class="lesson-lore">' + scenario.map(function (part) { return '<p>' + esc(part) + '</p>'; }).join('') + '</div>'
+          : '') +
+        '<h3 class="slide-section-title">Живой диалог</h3>' +
+        '<p class="slide-section-note">Послушай каждую реплику и сопоставь её с переводом. Диалог показан целиком.</p>' +
+        lessonIntroDialogueHtml(lesson);
+    } else if (slide === 1) {
+      slideHtml = '<div class="slide-section-kicker">Шаг 2 · Объяснение грамматики у доски</div>' +
+        '<h2>Правило урока</h2>' +
+        '<div class="lesson-board">' +
+          '<div class="lesson-board-label">У доски</div>' +
+          lessonIntroRulesHtml(lesson) +
+        '</div>' +
+        lessonIntroMicroHtml(lesson);
+    } else {
+      slideHtml = '<div class="slide-section-kicker">Шаг 3 · Словарь в связках</div>' +
+        '<h2>Слова урока</h2>' +
+        '<p class="slide-section-note">Русская практическая транскрипция, озвучка и пример употребления в фразе.</p>' +
+        '<div class="slide-vocab-list">' + lessonIntroVocabHtml(lesson) + '</div>' +
+        phoneticLegendHtml();
+    }
+    const nextDisabled = slide === 1 && s.micro && !s.micro.solved;
+    const actionsHtml = '<div class="lesson-slide-actions">' +
+      '<button class="btn btn-secondary" id="introBackBtn" type="button"' + (slide === 0 ? ' disabled' : '') + '>← Назад</button>' +
+      (slide < 2
+        ? '<button class="btn btn-primary" id="introNextBtn" type="button"' + (nextDisabled ? ' disabled' : '') + '>Дальше →</button>'
+        : '<button class="btn btn-primary btn-big" id="startLessonBtn" type="button">Начать практику →</button>') +
+    '</div>' +
+    (nextDisabled ? '<div class="lesson-slide-lock">Сначала ответь на микро-вопрос — он обязательный.</div>' : '');
+    return '<div class="crumb"><a href="#/lessons">← Уроки</a>' + unitLabel + '</div>' +
+      '<section class="lesson-hero">' +
+        '<div class="lesson-hero-emoji">' + decorEmojiHtml(lesson.emoji, 'book') + '</div>' +
+        '<div>' +
+          '<p class="card-kicker">Урок ' + (lesson.index + 1) + ' из ' + LESSONS.length + ' · школьный мини-урок</p>' +
+          '<h1>' + esc(lesson.title) + '</h1>' +
+          (done ? '<p class="done-note">✓ Уже пройден: ' + (done.best || 0) + '/' + (done.total || 0) + ' · можно повторить теорию или пропустить её</p>' : '') +
+        '</div>' +
+      '</section>' +
+      '<section class="card lesson-slide-card">' +
+        '<div class="lesson-slide-top">' +
+          '<div class="lesson-slides-steps" aria-label="Шаги мини-урока">' + stepsHtml + '</div>' +
+          '<a class="lesson-slide-skip" id="skipTheoryBtn" href="#/lesson/' + encodeURIComponent(lesson.id) + '">Пропустить теорию →</a>' +
+        '</div>' +
+        '<div class="lesson-slide-count">Шаг ' + (slide + 1) + ' из 3</div>' +
+        '<div class="lesson-slide-content">' + slideHtml + '</div>' +
+        actionsHtml +
+      '</section>' +
+      '<section class="card hardcore-card">' +
+        '<label class="hardcore-toggle">' +
+          '<input type="checkbox" id="hardcoreToggle"' + (state.settings.hardcore ? ' checked' : '') + '>' +
+          '<span class="hardcore-switch" aria-hidden="true"></span>' +
+          '<span class="hardcore-label">' +
+            '<b>🔥 Хардкор (только ввод)</b>' +
+            '<small>Без вводного экрана: все задания с первого шага — ручной ввод с 33-буквенной клавиатуры. Настройка сохраняется.</small>' +
+          '</span>' +
+        '</label>' +
+      '</section>' +
+      '<div id="voiceBanner" class="voice-banner" hidden style="margin-top:16px"></div>';
+  }
+
+  function bindLessonIntro(lesson) {
+    const app = document.getElementById('app');
+    if (!app) return;
+    const intro = lessonIntroState;
+    const back = document.getElementById('introBackBtn');
+    if (back) {
+      back.addEventListener('click', function () {
+        if (!intro || intro.slide <= 0) return;
+        intro.slide -= 1;
+        renderLessonIntro(lesson, { scrollTop: true });
+      });
+    }
+    const next = document.getElementById('introNextBtn');
+    if (next) {
+      next.addEventListener('click', function () {
+        if (!intro) return;
+        if (intro.slide === 1 && intro.micro && !intro.micro.solved) {
+          toast('Сначала ответь на обязательный микро-вопрос');
+          return;
+        }
+        if (intro.slide < 2) {
+          intro.slide += 1;
+          renderLessonIntro(lesson, { scrollTop: true });
+        }
+      });
+    }
+    const start = document.getElementById('startLessonBtn');
+    if (start) start.addEventListener('click', function () { startLesson(lesson); });
+    const skip = document.getElementById('skipTheoryBtn');
+    if (skip) {
+      skip.addEventListener('click', function (event) {
+        if (event) event.preventDefault();
+        toast(doneLesson(lesson) ? 'Повторное прохождение: сразу к практике' : 'Пропускаем теорию — к практике');
+        startLesson(lesson);
+      });
+    }
+    app.querySelectorAll('[data-micro-opt]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        const current = lessonIntroState;
+        const micro = current && current.micro;
+        if (!micro || micro.solved) return;
+        const index = Number(btn.getAttribute('data-micro-opt'));
+        if (!(index >= 0 && index < micro.options.length)) return;
+        micro.picked = index;
+        if (micro.options[index] === micro.answer) {
+          micro.solved = true;
+          playSfx('correct');
+          toast('Верно! Можно переходить к словарю');
+        } else {
+          micro.attempts = (micro.attempts || 0) + 1;
+          playSfx('wrong');
+        }
+        renderLessonIntro(lesson);
+      });
+    });
+    const hardcoreToggle = document.getElementById('hardcoreToggle');
+    if (hardcoreToggle) {
+      hardcoreToggle.addEventListener('change', function () {
+        state.settings.hardcore = !!hardcoreToggle.checked;
+        saveState();
+        if (state.settings.hardcore) {
+          toast('Хардкор включён: начинаем практику без вводного экрана');
+          startLesson(lesson);
+        } else {
+          toast('Хардкор выключен: в начале урока снова будет мини-урок и варианты ответа');
+        }
+      });
+    }
+  }
+
+  function doneLesson(lesson) {
+    return !!(lesson && state.completed && state.completed[lesson.id]);
+  }
+
+  function renderLessonIntro(lesson, options) {
+    const app = document.getElementById('app');
+    if (!app || !lesson) return;
+    const opts = options || {};
+    const previousScroll = window.scrollY || window.pageYOffset || 0;
+    app.innerHTML = viewLessonIntroSlides(lesson);
+    updateVoiceBanner();
+    bindLessonIntro(lesson);
+    if (opts.scrollTop) window.scrollTo(0, 0);
+    else window.scrollTo(0, previousScroll);
   }
 
   const LESSON_STAGE_META = {
@@ -4179,7 +4906,7 @@
     if (entry) {
       answerHtml = '<div class="feedback-answer">' +
         lvPhraseHtml(entry.lv, { lessonId: entry.lessonId || s.lessonId || '' }) +
-        '<span class="feedback-ru">' + esc(entry.ru) + '</span>' +
+        '<span class="feedback-ru">' + translationInlineHtml(entry.ru) + '</span>' +
       '</div>' +
       phoneticInfoHtml(entry.lv, 'feedback', entry.transcription);
       if (fb.variant || fb.synonym) {
@@ -4549,6 +5276,7 @@
     } else {
       s.wrong += 1;
       s.combo = 0;
+      if (ex && ex.entry) recordEntryMistake(ex.entry);
       playSfx('wrong');
     }
     saveState();
@@ -4655,21 +5383,126 @@
 
   /* ---------- Недельный тест (Weekly Checkup) ---------- */
 
+  function weeklyContextCandidate(entry) {
+    return !!(entry && entry.lv && phraseWordTokens(entry.lv).length >= 2);
+  }
+
+  function weeklyPoolForLessons(lessonIds, predicate) {
+    const seen = Object.create(null);
+    const pool = [];
+    (lessonIds || []).forEach(function (id) {
+      const lesson = LESSON_BY_ID[id];
+      if (!lesson) return;
+      (lesson.entries || []).forEach(function (entry) {
+        if (!entry || !entry.id || seen[entry.id] || !entry.lv || !entry.ru) return;
+        if (predicate && !predicate(entry)) return;
+        seen[entry.id] = true;
+        pool.push(entry);
+      });
+    });
+    return pool;
+  }
+
+  function pickWeeklyEntry(pool, used, predicate) {
+    const candidates = [];
+    let totalWeight = 0;
+    (pool || []).forEach(function (entry) {
+      if (!entry || !entry.id || used[entry.id] || !entry.lv || !entry.ru) return;
+      if (predicate && !predicate(entry)) return;
+      const weight = entryMistakeWeight(entry);
+      candidates.push({ entry: entry, weight: weight });
+      totalWeight += weight;
+    });
+    if (!candidates.length || totalWeight <= 0) return null;
+    let mark = Math.random() * totalWeight;
+    for (let i = 0; i < candidates.length; i++) {
+      mark -= candidates[i].weight;
+      if (mark <= 0) return candidates[i].entry;
+    }
+    return candidates[candidates.length - 1].entry;
+  }
+
+  function selectWeeklyExercises() {
+    const recentIds = recentLessonIds(WEEKLY_TEST_INTERVAL_DAYS);
+    const completedIds = Object.keys(state.completed || {}).filter(function (id) { return !!LESSON_BY_ID[id]; });
+    const recentSet = Object.create(null);
+    recentIds.forEach(function (id) { recentSet[id] = true; });
+    const oldIds = completedIds.filter(function (id) { return !recentSet[id]; });
+    const recentPool = weeklyPoolForLessons(recentIds);
+    const oldPool = weeklyPoolForLessons(oldIds);
+    const completedPool = weeklyPoolForLessons(completedIds);
+    const allPool = CATALOG.filter(function (entry) { return !!(entry && entry.lv && entry.ru); });
+    const used = Object.create(null);
+    const picked = [];
+
+    WEEKLY_SKILL_PLAN.forEach(function (plan) {
+      [
+        { cohort: 'recent', pool: recentPool, count: plan.recent },
+        { cohort: 'old', pool: oldPool, count: plan.old }
+      ].forEach(function (slot) {
+        for (let i = 0; i < slot.count; i++) {
+          const predicate = plan.key === 'context' ? weeklyContextCandidate : null;
+          let entry = pickWeeklyEntry(slot.pool, used, predicate);
+          if (!entry) entry = pickWeeklyEntry(completedPool, used, predicate);
+          if (!entry) entry = pickWeeklyEntry(allPool, used, predicate);
+          // Если в данных почему-то не нашлось фразы из двух и более слов,
+          // не оставляем тест короче 15 заданий: добираем любой материал.
+          if (!entry && predicate) entry = pickWeeklyEntry(allPool, used, null);
+          if (!entry) continue;
+          used[entry.id] = true;
+          picked.push({ entry: entry, skill: plan.key });
+        }
+      });
+    });
+
+    // Страховка на случай очень маленькой учебной базы.
+    if (picked.length < WEEKLY_TEST_SIZE) {
+      allPool.forEach(function (entry) {
+        if (picked.length >= WEEKLY_TEST_SIZE || used[entry.id]) return;
+        used[entry.id] = true;
+        picked.push({ entry: entry, skill: 'lv-ru' });
+      });
+    }
+
+    const distractorWords = collectWordDistractors({ entries: allPool }, []);
+    const exercises = picked.map(function (pick) {
+      const entry = pick.entry;
+      let exercise = null;
+      if (pick.skill === 'listening') {
+        exercise = makeListening(entry, allPool);
+      } else if (pick.skill === 'lv-ru') {
+        exercise = makeMC(entry, 'lv-ru', allPool);
+      } else if (pick.skill === 'ru-lv') {
+        exercise = makeTypingExercise(entry, { weekly: true, strict: true });
+      } else if (pick.skill === 'context') {
+        const tokens = phraseWordTokens(entry.lv);
+        const missingIndex = pickGapIndexes(tokens)[0];
+        exercise = makeGapExercise(entry, missingIndex, distractorWords);
+        if (!exercise) exercise = makeMC(entry, 'lv-ru', allPool);
+      }
+      if (!exercise) return null;
+      exercise.weekly = true;
+      exercise.skill = pick.skill;
+      if (pick.skill === 'ru-lv') exercise.listen = false;
+      return exercise;
+    }).filter(Boolean);
+    return shuffle(exercises);
+  }
+
   function startWeeklyTest() {
-    const entries = selectWeeklyEntries();
-    if (!entries.length) {
+    const exercises = selectWeeklyExercises();
+    if (!exercises.length) {
       toast('Сначала пройди хотя бы один урок');
       location.hash = '#/home';
       return;
     }
-    const exercises = entries.map(function (entry) {
-      return makeTypingExercise(entry, { listen: true, strict: true, weekly: true });
-    });
     weeklySession = {
-      exercises: shuffle(exercises),
+      exercises: exercises,
       index: 0,
       correct: 0,
       wrong: 0,
+      skipped: 0,
+      review: [],
       feedback: null,
       typed: '',
       phase: 'exercise',
@@ -4711,7 +5544,7 @@
     }
     s.progressShown = pct;
     bindWeeklyExercise(ex);
-    if (!s.feedback) {
+    if (!s.feedback && ex.skill === 'listening') {
       const entry = ex.entry;
       window.setTimeout(function () {
         if (weeklySession === s && !s.feedback) speak(entry.lv);
@@ -4729,30 +5562,82 @@
     }
   }
 
+  function weeklyOptionsHtml(ex, fb) {
+    return ex.options.map(function (opt, i) {
+      let cls = 'option-btn';
+      if (fb) {
+        if (opt === ex.answer) cls += ' correct';
+        else if (i === fb.pickedIndex) cls += ' wrong';
+      }
+      return '<button class="' + cls + '" type="button" data-opt-index="' + i + '"' +
+        (fb ? ' disabled' : '') + '>' + highlightLv(opt) + '</button>';
+    }).join('');
+  }
+
+  function weeklySkipButtonHtml() {
+    return '<div class="weekly-actions-row">' +
+      '<button class="btn btn-ghost" type="button" id="weeklyDontKnowBtn">Не знаю</button>' +
+    '</div>';
+  }
+
   function renderWeeklyExercise(ex) {
     const s = weeklySession;
     const fb = s.feedback;
-    const entry = ex.entry;
-    return '<div class="exercise-card card">' +
-      '<p class="exercise-instruction">Недельный тест · строгий режим</p>' +
-      '<div class="exercise-prompt">' +
-        '<div class="listen-prompt">' +
-          '<div class="listen-icon" aria-hidden="true">🎧</div>' +
-          '<p class="listen-hint">Послушай слово или фразу и напиши её по-латышски. Без текстовой подсказки и без кнопки «Подсказка».</p>' +
-          '<div class="listen-buttons">' +
-            '<button class="btn btn-secondary listen-btn" type="button" data-speak="' + esc(entry.lv) + '" data-rate="1" aria-label="Прослушать в обычном темпе 1.0x">🔊 1.0x</button>' +
-            '<button class="btn btn-secondary listen-btn" type="button" data-speak="' + esc(entry.lv) + '" data-rate="0.7" aria-label="Прослушать медленно 0.7x">🐢 0.7x</button>' +
+    const entry = ex.entry || {};
+    const skill = ex.skill || (ex.type === 'type' ? 'ru-lv' : 'lv-ru');
+    const skillLabel = WEEKLY_SKILL_LABELS[skill] || 'Недельный тест';
+    let instruction;
+    if (skill === 'listening') instruction = '🎧 ' + skillLabel + ' · выбери перевод';
+    else if (skill === 'lv-ru') instruction = skillLabel + ' · выбери перевод';
+    else if (skill === 'ru-lv') instruction = skillLabel + ' · ручной ввод';
+    else instruction = skillLabel + (ex.type === 'gap' ? ' · вставь пропущенное слово' : ' · выбери перевод');
+    let body = '';
+
+    if (ex.type === 'type') {
+      const prompt = ex.prompt != null ? ex.prompt : (entry.ru || '');
+      body = '<div class="exercise-prompt"><div class="prompt-ru">' + esc(prompt) + '</div></div>' +
+        '<form id="weeklyForm" class="type-form" autocomplete="off">' +
+          '<input id="weeklyInput" class="type-input" type="text" placeholder="Напиши по-латышски…" spellcheck="false" autocapitalize="off" autocomplete="off" ' + (fb ? 'disabled' : '') + ' value="' + (fb ? esc(s.typed || '') : '') + '">' +
+          '<div class="letters" aria-label="Латышская клавиатура">' + letterButtonsHtml('weeklyInput', !!fb) + '</div>' +
+          (fb ? '' :
+            '<div class="type-actions">' +
+              '<button type="submit" class="btn btn-primary" id="weeklyCheckBtn">Проверить</button>' +
+              '<button type="button" class="btn btn-ghost" id="weeklyDontKnowBtn">Не знаю</button>' +
+            '</div>') +
+        '</form>';
+    } else if (skill === 'listening') {
+      body = '<div class="exercise-prompt">' +
+          '<div class="listen-prompt">' +
+            '<div class="listen-icon" aria-hidden="true">🎧</div>' +
+            '<p class="listen-hint">Послушай фразу и выбери её перевод. Текст откроется после проверки.</p>' +
+            '<div class="listen-buttons">' +
+              '<button class="btn btn-secondary listen-btn" type="button" data-speak="' + esc(entry.lv) + '" data-rate="1" aria-label="Прослушать в обычном темпе 1.0x">🔊 1.0x</button>' +
+              '<button class="btn btn-secondary listen-btn" type="button" data-speak="' + esc(entry.lv) + '" data-rate="0.7" aria-label="Прослушать медленно 0.7x">🐢 0.7x</button>' +
+            '</div>' +
           '</div>' +
         '</div>' +
-      '</div>' +
-      '<form id="weeklyForm" class="type-form" autocomplete="off">' +
-        '<input id="weeklyInput" class="type-input" type="text" placeholder="Напиши по-латышски…" spellcheck="false" autocapitalize="off" autocomplete="off" ' + (fb ? 'disabled' : '') + ' value="' + (fb ? esc(s.typed || '') : '') + '">' +
-        '<div class="letters" aria-label="Латышская клавиатура">' + letterButtonsHtml('weeklyInput', !!fb) + '</div>' +
-        (fb ? '' :
-          '<div class="type-actions">' +
-            '<button type="submit" class="btn btn-primary" id="weeklyCheckBtn">Проверить</button>' +
-          '</div>') +
-      '</form>' +
+        '<div class="options">' + weeklyOptionsHtml(ex, fb) + '</div>' +
+        (!fb ? weeklySkipButtonHtml() : '');
+    } else if (ex.type === 'gap') {
+      const phraseHtml = (ex.tokens || []).map(function (word, i) {
+        if (i === ex.missingIndex) return '<span class="gap-blank">___</span>';
+        return '<span class="gap-word">' + lvPhraseHtml(word, { lessonId: entry.lessonId || '' }) + '</span>';
+      }).join(' ');
+      body = '<div class="exercise-prompt"><div class="gap-phrase" lang="lv">' + phraseHtml + '</div></div>' +
+        '<div class="options">' + weeklyOptionsHtml(ex, fb) + '</div>' +
+        (!fb ? weeklySkipButtonHtml() : '');
+    } else {
+      body = '<div class="exercise-prompt">' +
+          '<div class="prompt-lv"><span class="lv-text">' + lvPhraseHtml(entry.lv || '', { lessonId: entry.lessonId || '' }) + '</span> ' +
+          '<button class="speak-btn" type="button" data-speak="' + esc(entry.lv) + '" aria-label="Прослушать">🔊</button></div>' +
+        '</div>' +
+        '<div class="options">' + weeklyOptionsHtml(ex, fb) + '</div>' +
+        (!fb ? weeklySkipButtonHtml() : '');
+    }
+
+    return '<div class="exercise-card card">' +
+      '<p class="exercise-instruction">' + esc(instruction) + '</p>' +
+      body +
     '</div>' +
     (fb ? renderWeeklyFeedback(fb) : '');
   }
@@ -4768,7 +5653,7 @@
       : 'Правильный ответ:';
     let answerHtml = '<div class="feedback-answer">' +
       lvPhraseHtml(entry.lv, { lessonId: entry.lessonId || s.lessonId || '' }) +
-      '<span class="feedback-ru">' + esc(entry.ru) + '</span>' +
+      '<span class="feedback-ru">' + translationInlineHtml(entry.ru) + '</span>' +
     '</div>' + phoneticInfoHtml(entry.lv, 'feedback', entry.transcription);
     if (fb.variant || fb.synonym) {
       answerHtml += '<div class="feedback-hint">' +
@@ -4793,6 +5678,63 @@
     '</div>';
   }
 
+  function finishWeeklyAnswer(ex, result) {
+    const s = weeklySession;
+    if (!s || s.feedback) return;
+    if (!Array.isArray(s.review)) s.review = [];
+    const correct = !!result.correct;
+    s.typed = result.typed != null ? String(result.typed) : '';
+    s.feedback = {
+      isCorrect: correct,
+      approx: !!result.approx,
+      synonym: !!result.synonym,
+      variant: !!result.variant,
+      typo: !!result.typo,
+      pickedIndex: result.pickedIndex != null ? result.pickedIndex : null,
+      expected: ex.answer
+    };
+    if (correct) {
+      s.correct += 1;
+    } else {
+      s.wrong += 1;
+      recordEntryMistake(ex.entry);
+      s.review.push({ entry: ex.entry, status: 'wrong', given: result.given != null ? String(result.given) : s.typed });
+    }
+    state.stats.answers += 1;
+    if (correct) state.stats.correct += 1;
+    if (ex.type === 'type') recordTypedAttempt(correct, false);
+    state.stats.weeklyTotal = (state.stats.weeklyTotal || 0) + 1;
+    if (correct) state.stats.weeklyCorrect = (state.stats.weeklyCorrect || 0) + 1;
+    saveState();
+    playSfx(correct ? 'correct' : 'wrong');
+    renderWeeklySession();
+  }
+
+  function skipWeeklyQuestion() {
+    const s = weeklySession;
+    if (!s || s.feedback) return;
+    const ex = s.exercises[s.index];
+    if (!ex) return;
+    if (!Array.isArray(s.review)) s.review = [];
+    s.skipped += 1;
+    s.review.push({ entry: ex.entry, status: 'skipped', given: '' });
+    recordEntryMistake(ex.entry);
+    // Пропуск фиксируется отдельно и не считается ни верным, ни ошибочным.
+    state.stats.weeklyTotal = (state.stats.weeklyTotal || 0) + 1;
+    state.stats.weeklySkipped = (state.stats.weeklySkipped || 0) + 1;
+    saveState();
+    if (s.index >= s.exercises.length - 1) {
+      finishWeeklyTest();
+      return;
+    }
+    // Никакого показа правильного ответа: сразу переходим к следующему вопросу.
+    s.index += 1;
+    s.feedback = null;
+    s.typed = '';
+    renderWeeklySession();
+    window.scrollTo(0, 0);
+  }
+
   function bindWeeklyExercise(ex) {
     const s = weeklySession;
     if (!s) return;
@@ -4801,6 +5743,24 @@
       if (cont) cont.addEventListener('click', continueWeeklyTest);
       return;
     }
+    const skip = document.getElementById('weeklyDontKnowBtn');
+    if (skip) skip.addEventListener('click', skipWeeklyQuestion);
+
+    document.querySelectorAll('.option-btn').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        if (!weeklySession || weeklySession.feedback) return;
+        const idx = Number(btn.getAttribute('data-opt-index'));
+        if (!(idx >= 0 && idx < ex.options.length)) return;
+        const picked = ex.options[idx];
+        finishWeeklyAnswer(ex, {
+          correct: picked === ex.answer,
+          pickedIndex: idx,
+          typed: '',
+          given: picked
+        });
+      });
+    });
+
     const input = document.getElementById('weeklyInput');
     const form = document.getElementById('weeklyForm');
     if (input) input.focus();
@@ -4809,27 +5769,17 @@
         e.preventDefault();
         const typed = input ? input.value : '';
         if (!typed.trim()) { toast('Сначала введи ответ'); return; }
-        s.typed = typed;
         const result = checkTyped(typed, ex.answer);
-        s.feedback = {
-          isCorrect: result.correct,
+        finishWeeklyAnswer(ex, {
+          correct: result.correct,
           approx: result.approx,
           synonym: result.synonym,
           variant: result.variant,
           typo: result.typo,
           pickedIndex: null,
-          expected: ex.answer
-        };
-        if (result.correct) s.correct += 1;
-        else s.wrong += 1;
-        state.stats.answers += 1;
-        if (result.correct) state.stats.correct += 1;
-        recordTypedAttempt(result.correct, false);
-        state.stats.weeklyTotal = (state.stats.weeklyTotal || 0) + 1;
-        if (result.correct) state.stats.weeklyCorrect = (state.stats.weeklyCorrect || 0) + 1;
-        saveState();
-        playSfx(result.correct ? 'correct' : 'wrong');
-        renderWeeklySession();
+          typed: typed,
+          given: typed
+        });
       });
     }
     document.querySelectorAll('.letter-btn').forEach(function (btn) {
@@ -4861,6 +5811,8 @@
       state.lastWeeklyTestResult = {
         date: today,
         correct: s.correct,
+        wrong: s.wrong || 0,
+        skipped: s.skipped || 0,
         total: s.exercises.length,
         pct: s.exercises.length ? Math.round((s.correct / s.exercises.length) * 100) : 0
       };
@@ -4886,15 +5838,38 @@
     const info = computeRealLevel();
     const progressPct = Math.round(info.progress * 100);
     const nextText = info.next ? 'до ' + esc(info.next) + ' · ' + progressPct + '%' : 'максимальная ступень';
+    const wrong = Number(s.wrong) || 0;
+    const skipped = Number(s.skipped) || 0;
+    const review = Array.isArray(s.review) ? s.review : [];
+    const reviewHtml = review.length
+      ? '<details class="weekly-review">' +
+          '<summary>Разбор ошибок и пропусков (' + review.length + ')</summary>' +
+          '<ul class="weekly-review-list">' +
+            review.map(function (item) {
+              const entry = item.entry || {};
+              const skippedItem = item.status === 'skipped';
+              return '<li>' +
+                '<span class="weekly-review-status ' + (skippedItem ? 'skipped' : 'wrong') + '">' +
+                  (skippedItem ? 'Пропущено' : 'Ошибка') + '</span>' +
+                '<span class="weekly-review-lv">' + highlightLv(entry.lv || '') + '</span>' +
+                '<span class="weekly-review-ru">' + translationInlineHtml(entry.ru || '') + '</span>' +
+                (item.given ? '<span class="weekly-review-given">Твой ответ: ' + esc(item.given) + '</span>' : '') +
+              '</li>';
+            }).join('') +
+          '</ul>' +
+        '</details>'
+      : '';
     return '<div class="done-wrap">' +
       '<section class="card done-card">' +
         '<div class="done-emoji">📋</div>' +
         '<h1>Недельный тест завершён</h1>' +
-        '<p class="page-sub">Строгий режим: аудирование и ручной ввод без подсказок.</p>' +
-        '<div class="done-stats">' +
-          '<div><b>' + s.correct + '/' + total + '</b><span>верных ответов</span></div>' +
-          '<div><b>' + pct + '%</b><span>результат</span></div>' +
-          '<div><b>' + esc(info.level) + '</b><span>реальный уровень</span></div>' +
+        '<p class="page-sub">15 заданий: 4 аудирования, 3 перевода LV → RU, 5 активных переводов RU → LV и 3 задания на контекст/грамматику.</p>' +
+        '<div class="done-stats weekly-done-stats">' +
+          '<div><b>' + s.correct + '</b><span>Верно</span></div>' +
+          '<div><b>' + wrong + '</b><span>Ошибки</span></div>' +
+          '<div><b>' + skipped + '</b><span>Пропущено</span></div>' +
+          '<div><b>' + pct + '%</b><span>Результат</span></div>' +
+          '<div><b>' + esc(info.level) + '</b><span>Реальный уровень</span></div>' +
         '</div>' +
         '<div class="real-level-track">' +
           '<div class="bar bar-lg"><span class="bar-fill" style="width:' + progressPct + '%"></span></div>' +
@@ -4903,6 +5878,7 @@
         '<p class="done-note">' + (info.next
           ? 'Путь до следующей ступени ' + esc(info.next) + ' пройден на ' + progressPct + '%.'
           : 'Ты на максимальной ступени!') + ' Реальный уровень пересчитан после теста.</p>' +
+        reviewHtml +
         '<div class="done-actions">' +
           '<a class="btn btn-primary" id="weeklyDoneHome" href="#/home">На главную</a>' +
           '<a class="btn btn-secondary" href="#/lessons">К урокам</a>' +
@@ -5018,8 +5994,11 @@
   function reviewCardData(entry, direction) {
     const meaning = resolveEntryMeaning(entry);
     const context = meaning.context;
-    const translation = meaning.ru || (context && context.ru) || '';
-    const translationFromContext = !meaning.ru && !!(context && context.ru);
+    const singleWord = normalizedWords(entry.lv).length === 1;
+    // Для одиночного слова не подменяем перевод целой контекстной фразой:
+    // она показывается только в нижней плашке «Контекстная фраза».
+    const translation = meaning.ru || (!singleWord && context && context.ru) || '';
+    const translationFromContext = !meaning.ru && !singleWord && !!(context && context.ru);
     const promptIsLv = direction !== 'ru-lv';
     return {
       meaning: meaning,
@@ -5091,7 +6070,9 @@
       return;
     }
     s.typed = String(typed);
-    const result = checkTyped(typed, data.expected);
+    const result = checkTyped(typed, data.expected, {
+      allowAlternatives: data.promptIsLv && normalizedWords(entry.lv).length === 1
+    });
     state.stats.answers += 1;
     state.stats.reviews += 1;
     s.reviewed += 1;
@@ -5115,6 +6096,7 @@
       return;
     }
     applyReviewOutcome(entry, 'fail', s.direction);
+    recordEntryMistake(entry);
     s.mode = 'answer';
     s.result = { status: 'wrong', isCorrect: false, typed: s.typed, expected: data.expected };
     saveState();
@@ -5131,6 +6113,7 @@
     state.stats.reviews += 1;
     s.reviewed += 1;
     applyReviewOutcome(entry, 'fail', s.direction);
+    recordEntryMistake(entry);
     s.mode = 'answer';
     s.result = { status: 'unknown', isCorrect: false, typed: s.typed || '', expected: data.expected };
     saveState();
@@ -5193,7 +6176,7 @@
           '<div class="flash-prompt-lv">' + lvPhraseHtml(entry.lv, { lessonId: entry.lessonId || '' }) + '</div>' +
           '<button class="speak-btn" type="button" data-speak="' + esc(entry.lv) + '" aria-label="Прослушать">🔊</button>' +
         '</div>'
-      : '<div class="flash-prompt-ru">' + (translation ? esc(translation) : '—') + '</div>';
+      : '<div class="flash-prompt-ru">' + (translation ? translationInlineHtml(translation) : '—') + '</div>';
     let hint = '';
     if (s.mode === 'choice') hint = 'Вспомни перевод' + (entry.kind === 'phrase' ? ' фразы' : ' слова');
     else if (s.mode === 'input') hint = 'Ручной ввод · ' + (data.promptIsLv ? 'по-русски' : 'по-латышски');
@@ -5202,11 +6185,11 @@
       answerBlock = '<div class="flash-divider"></div>';
       if (data.promptIsLv) {
         answerBlock += '<div class="flash-answer-label">Правильный перевод</div>' +
-          '<div class="flash-ru">' + (translation ? esc(translation) : '—') + '</div>';
+          '<div class="flash-ru">' + (translation ? translationInlineHtml(translation) : '—') + '</div>';
       } else {
         answerBlock += '<div class="flash-answer-label">Правильный ответ</div>' +
           '<div class="flash-ru flash-answer-lv">' + lvPhraseHtml(entry.lv, { lessonId: entry.lessonId || '' }) + '</div>' +
-          (translation ? '<div class="review-answer-ru">' + esc(translation) + '</div>' : '');
+          (translation ? '<div class="review-answer-ru">' + translationInlineHtml(translation) + '</div>' : '');
       }
       answerBlock += '<div class="review-answer-label">Русская транскрипция</div>' +
         '<div class="review-phonetic">' + phoneticInfoHtml(entry.lv, 'lg', data.meaning.transcription) + '</div>' +
@@ -5744,26 +6727,26 @@
   }
 
   const SIGNS = [
-    { lv: 'Ieeja', ru: 'Вход' },
-    { lv: 'Izeja', ru: 'Выход' },
-    { lv: 'Slēgts', ru: 'Закрыто' },
-    { lv: 'Atvērts', ru: 'Открыто' },
-    { lv: 'Kase nestrādā', ru: 'Касса не работает' },
-    { lv: 'Pietura pēc pieprasījuma', ru: 'Остановка по требованию' },
-    { lv: 'Uz vietas / Līdzi', ru: 'Здесь / С собой' },
-    { lv: 'Bez laktozes', ru: 'Без лактозы' },
-    { lv: 'Atlaide 30%', ru: 'Скидка 30%' },
-    { lv: 'Ar karti / Skaidrā naudā', ru: 'Картой / Наличными' },
-    { lv: 'Izlidošana', ru: 'Вылет' },
-    { lv: 'Ielidošana', ru: 'Прилёт' },
-    { lv: 'Aizņemts', ru: 'Занято' },
-    { lv: 'Brīvs', ru: 'Свободно' },
-    { lv: 'Maisiņš 0,20 €', ru: 'Пакет 0,20 €' },
-    { lv: 'Iepirkumu grozs', ru: 'Корзина для покупок' },
-    { lv: 'Apmaksā tikai ar karti', ru: 'Оплата только картой' },
-    { lv: 'Dienas piedāvājums', ru: 'Блюдо дня' },
-    { lv: 'Avārijas izeja', ru: 'Запасный выход' },
-    { lv: 'Gaidīšanas zāle', ru: 'Зал ожидания' }
+    { lv: 'Ieeja', ru: 'Вход', note: 'ieeja — «вход»; от глагола ieiet — «входить».' },
+    { lv: 'Izeja', ru: 'Выход', note: 'izeja — «выход»; от глагола iziet — «выходить».' },
+    { lv: 'Slēgts', ru: 'Закрыто', note: 'slēgts — «закрыто»; slēgt — «закрывать».' },
+    { lv: 'Atvērts', ru: 'Открыто', note: 'atvērts — «открыто»; atvērt — «открывать».' },
+    { lv: 'Kase nestrādā', ru: 'Касса не работает', note: 'kase — «касса», nestrādā — «не работает».' },
+    { lv: 'Pietura pēc pieprasījuma', ru: 'Остановка по требованию', note: 'pietura — «остановка», pēc pieprasījuma — «по требованию».' },
+    { lv: 'Uz vietas / Līdzi', ru: 'Здесь / С собой', note: 'uz vietas — «на месте», līdzi — «с собой».' },
+    { lv: 'Bez laktozes', ru: 'Без лактозы', note: 'bez — «без» + родительный падеж: laktozes — «лактозы».' },
+    { lv: 'Atlaide 30%', ru: 'Скидка 30%', note: 'atlaide — «скидка»; 30% — тридцать процентов.' },
+    { lv: 'Ar karti / Skaidrā naudā', ru: 'Картой / Наличными', note: 'ar karti — «картой», skaidrā naudā — «наличными».' },
+    { lv: 'Izlidošana', ru: 'Вылет', note: 'izlidošana — «вылет»; lidot — «лететь».' },
+    { lv: 'Ielidošana', ru: 'Прилёт', note: 'ielidošana — «прилёт»; ielidot — «прилетать».' },
+    { lv: 'Aizņemts', ru: 'Занято', note: 'aizņemts — «занято»: так пишут о занятом месте или кабинке.' },
+    { lv: 'Brīvs', ru: 'Свободно', note: 'brīvs — «свободный, свободно»: о свободном месте или человеке.' },
+    { lv: 'Maisiņš 0,20 €', ru: 'Пакет 0,20 €', note: 'maisiņš — «пакетик»; 0,20 € — цена.' },
+    { lv: 'Iepirkumu grozs', ru: 'Корзина для покупок', note: 'iepirkumu — «покупок», grozs — «корзина».' },
+    { lv: 'Apmaksā tikai ar karti', ru: 'Оплата только картой', note: 'apmaksā — «оплата, оплачивается», tikai — «только», ar karti — «картой».' },
+    { lv: 'Dienas piedāvājums', ru: 'Блюдо дня', note: 'dienas — «дня», piedāvājums — «предложение».' },
+    { lv: 'Avārijas izeja', ru: 'Запасный выход', note: 'avārijas — «аварийный», izeja — «выход».' },
+    { lv: 'Gaidīšanas zāle', ru: 'Зал ожидания', note: 'gaidīšana — «ожидание», zāle — «зал».' }
   ];
 
   function signSvgHtml(text) {
@@ -5783,6 +6766,8 @@
       order: shuffle(SIGNS.map(function (_, i) { return i; })),
       pos: 0,
       score: 0,
+      wrong: 0,
+      skipped: 0,
       answered: false,
       options: []
     };
@@ -5811,9 +6796,11 @@
       '</section>' +
       '<section class="card sign-card">' +
         '<div class="trainee-meta"><span>Верно: <b id="signScore">' + signsSession.score + '</b></span>' +
+          '<span>Пропущено: <b id="signSkipped">' + signsSession.skipped + '</b></span>' +
           '<button class="speak-btn" type="button" data-sign-speak aria-label="Прослушать">🔊</button></div>' +
         '<div class="sign-stage">' + signSvgHtml(item.lv) + '</div>' +
         '<div class="sign-options">' + optsHtml + '</div>' +
+        '<div class="sign-actions"><button class="btn btn-ghost btn-small" type="button" id="signDontKnowBtn">Не знаю</button></div>' +
         '<div class="sign-feedback" id="signFeedback"></div>' +
         '<div class="sign-next-wrap" id="signNextWrap"></div>' +
       '</section>' +
@@ -5826,29 +6813,51 @@
     });
     const speakBtn = app.querySelector('[data-sign-speak]');
     if (speakBtn) speakBtn.addEventListener('click', function () { speak(item.lv, 0.9); });
+    const dontKnow = document.getElementById('signDontKnowBtn');
+    if (dontKnow) dontKnow.addEventListener('click', skipSigns);
     if (state.settings.autoSpeak) speak(item.lv, 0.9);
   }
 
   function answerSigns(index) {
+    finishSignsAnswer(index, false);
+  }
+
+  function skipSigns() {
+    finishSignsAnswer(-1, true);
+  }
+
+  function finishSignsAnswer(index, skipped) {
     if (!signsSession || signsSession.answered) return;
     const item = SIGNS[signsSession.order[signsSession.pos]];
     signsSession.answered = true;
-    const correct = signsSession.options[index] === item.ru;
+    const correct = !skipped && signsSession.options[index] === item.ru;
     if (correct) signsSession.score++;
+    else if (skipped) signsSession.skipped++;
+    else signsSession.wrong++;
     const btns = document.querySelectorAll('.sign-option');
     signsSession.options.forEach(function (opt, i) {
       const b = btns[i];
       if (!b) return;
       b.disabled = true;
       if (opt === item.ru) b.classList.add('correct');
-      else if (i === index) b.classList.add('wrong');
+      else if (!skipped && i === index) b.classList.add('wrong');
     });
+    const dontKnow = document.getElementById('signDontKnowBtn');
+    if (dontKnow) dontKnow.disabled = true;
     const scoreEl = document.getElementById('signScore');
     if (scoreEl) scoreEl.textContent = String(signsSession.score);
+    const skippedEl = document.getElementById('signSkipped');
+    if (skippedEl) skippedEl.textContent = String(signsSession.skipped);
     const fb = document.getElementById('signFeedback');
-    if (fb) fb.innerHTML = correct
-      ? '✅ Верно!'
-      : '❌ Правильный перевод: <b>' + esc(item.ru) + '</b>';
+    if (fb) {
+      const title = correct
+        ? '✅ Верно!'
+        : skipped
+          ? '⏭ Пропущено. Правильный перевод: <b>' + esc(item.ru) + '</b>'
+          : '❌ Правильный перевод: <b>' + esc(item.ru) + '</b>';
+      const note = item.note ? '<div class="sign-explain">' + esc(item.note) + '</div>' : '';
+      fb.innerHTML = title + note;
+    }
     const wrap = document.getElementById('signNextWrap');
     if (wrap) {
       wrap.innerHTML = '<button class="btn btn-primary" type="button" id="signNextBtn">Дальше →</button>';
@@ -5869,10 +6878,13 @@
     if (!app || !signsSession) return;
     const total = SIGNS.length;
     const score = signsSession.score;
+    const wrong = Number(signsSession.wrong) || 0;
+    const skipped = Number(signsSession.skipped) || 0;
     app.innerHTML =
       '<section class="card trainee-result">' +
         '<div class="card-kicker">Вывески и меню</div>' +
         '<h1>' + score + '/' + total + '</h1>' +
+        '<p class="sign-result-breakdown">Верно: <b>' + score + '</b> · Ошибки: <b>' + wrong + '</b> · Пропущено: <b>' + skipped + '</b></p>' +
         '<p>' + (score === total ? 'Идеально! Ты читаешь латвийские вывески как местный.' :
           score >= total * 0.7 ? 'Отличный результат! Ещё немного практики — и будет идеально.' :
           'Хорошее начало. Повтори знаки, которые вызвали трудности.') + '</p>' +
