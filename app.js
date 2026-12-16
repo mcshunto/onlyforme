@@ -11,13 +11,16 @@
   const CORRECT_XP = 10;
   const LESSON_XP_BONUS = 50;
   const REVIEW_XP = 5;
-  // Оценки сложности в повторении: интервал до следующего показа.
-  const REVIEW_RATINGS = [
-    { key: 'again', label: 'Снова', hint: '1 мин', interval: 1 * 60 * 1000 },
-    { key: 'hard', label: 'Трудно', hint: '12 ч', interval: 12 * 60 * 60 * 1000 },
-    { key: 'good', label: 'Хорошо', hint: '1 дн', interval: 24 * 60 * 60 * 1000 },
-    { key: 'easy', label: 'Легко', hint: '4 дн', interval: 4 * 24 * 60 * 60 * 1000 }
-  ];
+  // Интервалы повторения по «коробкам»: чем выше коробка, тем длиннее пауза.
+  const REVIEW_BOX_INTERVALS_DAYS = [1, 3, 7, 16, 35];
+  // «Не знаю» не зацикливает текущую сессию: карточка вернётся позже.
+  const REVIEW_AGAIN_INTERVAL_MS = 10 * 60 * 1000;
+  // Магазин бонусов за XP.
+  const BONUS_SHOP = {
+    freeze: { price: 500, title: 'Заморозка дня' },
+    hint: { price: 200, title: 'Жетон подсказки без штрафа' },
+    extra: { price: 300, title: '+1 урок к дневному лимиту' }
+  };
   const LATVIAN_ALPHABET = 'aābcčdeēfgģhiījkķlļmnņoprsštuūvzž';
   // Буквы, которые А. Паэглэ выделяет как смыслоразличительные:
   // долгие гласные (ā, ē, ī, ū) и смягчённые согласные (ģ, ķ, ļ, ņ).
@@ -67,8 +70,37 @@
       bellOff: '<path d="M13.7 21h-3.4"/><path d="M18 8a6 6 0 0 0-9.3-5"/><path d="M6 8c0 7-3 7-3 9h13"/><line x1="2" y1="2" x2="22" y2="22"/>',
       moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"/>',
       sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.9 4.9 1.4 1.4"/><path d="m17.7 17.7 1.4 1.4"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m4.9 19.1 1.4-1.4"/><path d="m17.7 6.3 1.4-1.4"/>'
+      ,
+      bolt: '<path d="M13 2 3 14h7l-1 8 10-12h-7l1-8z"/>',
+      book: '<path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>',
+      cap: '<path d="M22 10 12 5 2 10l10 5 10-5z"/><path d="M6 12v5c0 1.7 2.7 3 6 3s6-1.3 6-3v-5"/>',
+      target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
+      megaphone: '<path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/>',
+      snowflake: '<path d="M2 12h20"/><path d="M12 2v20"/><path d="m20 16-4-4 4-4"/><path d="m4 8 4 4-4 4"/><path d="m16 4-4 4-4-4"/><path d="m8 20 4-4 4 4"/>',
+      ticket: '<path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2z"/><path d="M13 5v2"/><path d="M13 17v2"/><path d="M13 11v2"/>',
+      plusCircle: '<circle cx="12" cy="12" r="9"/><path d="M12 8v8"/><path d="M8 12h8"/>',
+      close: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+      hint: '<path d="M9 18h6"/><path d="M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.3h6c0-1 .4-1.8 1-2.3A7 7 0 0 0 12 2z"/>'
     };
     return '<svg class="ui-icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (paths[name] || '') + '</svg>';
+  }
+
+  // Некоторые данные уроков хранят эмодзи. Молнию, книгу и рупор
+  // показываем монохромными SVG-иконками в стиле остального интерфейса.
+  const DECOR_EMOJI_ICONS = {
+    '⚡': 'bolt',
+    '📢': 'megaphone',
+    '📖': 'book',
+    '📘': 'book',
+    '📚': 'book'
+  };
+
+  function decorEmojiHtml(value, fallbackIcon) {
+    const raw = String(value == null ? '' : value).trim();
+    const key = raw.replace(/\uFE0F/g, '');
+    if (DECOR_EMOJI_ICONS[key]) return uiIcon(DECOR_EMOJI_ICONS[key]);
+    if (!raw && fallbackIcon) return uiIcon(fallbackIcon);
+    return esc(raw);
   }
   const LEVELS = ['A0', 'A1', 'A2'];
   const CATEGORY_RULES = [
@@ -502,6 +534,16 @@
     return dateStr(d);
   }
 
+  function dayGap(fromDate, toDate) {
+    const from = String(fromDate || '').split('-').map(Number);
+    const to = String(toDate || '').split('-').map(Number);
+    if (from.length !== 3 || to.length !== 3) return 0;
+    const a = Date.UTC(from[0], from[1] - 1, from[2]);
+    const b = Date.UTC(to[0], to[1] - 1, to[2]);
+    if (!isFinite(a) || !isFinite(b)) return 0;
+    return Math.round((b - a) / (24 * 60 * 60 * 1000));
+  }
+
   function pluralRu(n, forms) {
     const mod10 = n % 10;
     const mod100 = n % 100;
@@ -751,6 +793,11 @@
 
   let lvVoice = null;
   let voiceToastShown = false;
+  let speechSeq = 0;
+  let speechFallbackTimer = null;
+  let fallbackAudio = null;
+  let fallbackPlayback = null;
+  let fallbackErrorShown = false;
 
   // Строгий приоритет латышского голоса:
   // 1) Microsoft Everita (лучше Online/Natural);
@@ -790,28 +837,211 @@
     updateVoiceBanner();
   }
 
+  // Делит текст на куски до maxLength символов, начиная с границ предложений.
+  // Google Translate TTS не принимает слишком длинные фразы за один запрос.
+  function splitForTts(text, maxLength) {
+    const clean = String(text == null ? '' : text).replace(/\s+/g, ' ').trim();
+    if (!clean) return [];
+    const limit = maxLength > 0 ? maxLength : 170;
+    const chunks = [];
+
+    function pushLongSentence(sentence) {
+      const words = sentence.split(' ').filter(Boolean);
+      let current = '';
+      words.forEach(function (word) {
+        let piece = word;
+        while (piece.length > limit) {
+          if (current) {
+            chunks.push(current);
+            current = '';
+          }
+          chunks.push(piece.slice(0, limit));
+          piece = piece.slice(limit);
+        }
+        if (!piece) return;
+        if (!current) current = piece;
+        else if ((current + ' ' + piece).length <= limit) current += ' ' + piece;
+        else {
+          chunks.push(current);
+          current = piece;
+        }
+      });
+      if (current) chunks.push(current);
+    }
+
+    const sentences = clean.match(/[^.!?…]+[.!?…]*/g) || [clean];
+    sentences.forEach(function (part) {
+      const sentence = String(part || '').trim();
+      if (!sentence) return;
+      if (sentence.length <= limit) chunks.push(sentence);
+      else pushLongSentence(sentence);
+    });
+    return chunks;
+  }
+
+  function stopFallbackAudio() {
+    if (fallbackAudio) {
+      const audio = fallbackAudio;
+      fallbackAudio = null;
+      fallbackPlayback = null;
+      try {
+        audio.onended = null;
+        audio.onerror = null;
+        audio.onloadedmetadata = null;
+        audio.pause();
+        if (audio.removeAttribute) audio.removeAttribute('src');
+        if (audio.load) audio.load();
+      } catch (e) { /* аудио уже остановлено */ }
+    }
+    fallbackPlayback = null;
+  }
+
+  function fallbackTtsUrl(chunk) {
+    return 'https://translate.googleapis.com/translate_tts?ie=UTF-8&client=tw-ob&tl=lv&q=' +
+      encodeURIComponent(chunk);
+  }
+
+  // Резервная озвучка для iOS / Telegram WebView, где часто нет lv-голоса:
+  // бесплатный поток Google Translate TTS через обычный <audio>.
+  function speakFallbackAudio(text, rate) {
+    const chunks = splitForTts(text, 170);
+    if (!chunks.length) return;
+    stopFallbackAudio();
+    const token = ++speechSeq;
+    const audio = new Audio();
+    fallbackAudio = audio;
+    const speed = Number(rate);
+    const playback = {
+      chunks: chunks,
+      index: 0,
+      token: token,
+      rate: isFinite(speed) && speed > 0 && speed < 0.85 ? 0.7 : 1
+    };
+    fallbackPlayback = playback;
+
+    function setRate() {
+      try {
+        audio.playbackRate = playback.rate;
+        audio.defaultPlaybackRate = playback.rate;
+      } catch (e) { /* некоторые WebView не умеют менять скорость */ }
+    }
+
+    function fail() {
+      if (!fallbackPlayback || fallbackPlayback.token !== token) return;
+      stopFallbackAudio();
+      if (!fallbackErrorShown) {
+        fallbackErrorShown = true;
+        toast('Резервная озвучка не запустилась — проверь сеть или нажми кнопку озвучки ещё раз');
+      }
+    }
+
+    function playNext() {
+      if (!fallbackPlayback || fallbackPlayback.token !== token) return;
+      if (playback.index >= playback.chunks.length) {
+        stopFallbackAudio();
+        return;
+      }
+      audio.onended = function () {
+        if (!fallbackPlayback || fallbackPlayback.token !== token) return;
+        playback.index += 1;
+        playNext();
+      };
+      audio.onerror = fail;
+      audio.onloadedmetadata = setRate;
+      setRate();
+      audio.src = fallbackTtsUrl(playback.chunks[playback.index]);
+      try {
+        const promise = audio.play();
+        if (promise && typeof promise.then === 'function') {
+          promise.catch(function (err) {
+            if (!fallbackPlayback || fallbackPlayback.token !== token) return;
+            if (err && err.name === 'AbortError') return;
+            fail();
+          });
+        }
+      } catch (e) {
+        fail();
+      }
+      setRate();
+    }
+
+    playNext();
+  }
+
   function speak(text, rate) {
     if (!text) return;
+    const value = String(text);
+    const speed = Number(rate);
+    if (speechFallbackTimer) {
+      window.clearTimeout(speechFallbackTimer);
+      speechFallbackTimer = null;
+    }
+    stopFallbackAudio();
+    const token = ++speechSeq;
+
+    function useFallback() {
+      if (token !== speechSeq) return;
+      if (!voiceToastShown) {
+        voiceToastShown = true;
+        toast('Латышский голос недоступен — включаю резервную озвучку через интернет');
+      }
+      speakFallbackAudio(value, speed);
+    }
+
     if (!('speechSynthesis' in window)) {
-      toast('Этот браузер не умеет озвучивать текст');
+      useFallback();
       return;
     }
     // Некоторые браузеры отдают список голосов позже — пробуем подобрать его ещё раз.
     if (!lvVoice) loadVoices();
-    if (!lvVoice && !voiceToastShown) {
-      voiceToastShown = true;
-      toast('Латышский голос не найден — браузер может прочитать слова неточно. Лучше всего озвучка работает в Microsoft Edge.');
+    if (!lvVoice) {
+      useFallback();
+      return;
     }
     try {
       speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(text);
+      const utterance = new SpeechSynthesisUtterance(value);
       utterance.lang = 'lv-LV';
       if (lvVoice) utterance.voice = lvVoice;
-      const speed = Number(rate);
       utterance.rate = isFinite(speed) && speed > 0 ? speed : 0.9;
+      let started = false;
+      utterance.onstart = function () {
+        started = true;
+        if (token !== speechSeq || !speechFallbackTimer) return;
+        window.clearTimeout(speechFallbackTimer);
+        speechFallbackTimer = null;
+      };
+      utterance.onend = function () {
+        if (token !== speechSeq) return;
+        if (speechFallbackTimer) {
+          window.clearTimeout(speechFallbackTimer);
+          speechFallbackTimer = null;
+        }
+      };
+      utterance.onerror = function (event) {
+        if (token !== speechSeq) return;
+        const errorName = event && event.error ? String(event.error) : '';
+        if (errorName === 'canceled' || errorName === 'interrupted') return;
+        if (speechFallbackTimer) {
+          window.clearTimeout(speechFallbackTimer);
+          speechFallbackTimer = null;
+        }
+        if (!fallbackErrorShown) {
+          fallbackErrorShown = true;
+          toast('Системная озвучка не сработала — включаю резервную через интернет');
+        }
+        if (token === speechSeq) speakFallbackAudio(value, speed);
+      };
       speechSynthesis.speak(utterance);
+      // Страховка для WebView, где speechSynthesis молча не начинает говорить.
+      speechFallbackTimer = window.setTimeout(function () {
+        speechFallbackTimer = null;
+        if (token !== speechSeq || started) return;
+        try { speechSynthesis.cancel(); } catch (e) { /* ignore */ }
+        if (token === speechSeq) speakFallbackAudio(value, speed);
+      }, 1800);
     } catch (e) {
-      toast('Не удалось воспроизвести озвучку');
+      if (token === speechSeq) useFallback();
     }
   }
 
@@ -904,10 +1134,10 @@
     if (!el) return;
     if (!('speechSynthesis' in window)) {
       el.hidden = false;
-      el.textContent = 'Похоже, этот браузер не умеет озвучивать текст. Слова всё равно можно учить — просто проговаривай их вслух.';
+      el.textContent = 'Системная озвучка в этом браузере недоступна — включается резервная озвучка через интернет. Без сети слова можно проговаривать вслух.';
     } else if (!lvVoice) {
       el.hidden = false;
-      el.innerHTML = 'Латышский голос в системе пока не найден. Кнопки озвучки всё равно работают, но браузер может прочитать слова неточно. Открой приложение в <b>Microsoft Edge</b> или добавь латышский голос в настройках языка Windows.';
+      el.innerHTML = 'Латышский голос в системе не найден. Включена резервная озвучка через интернет (Google Translate TTS) — она работает при подключении к сети. Без сети латышский голос доступен в <b>Microsoft Edge</b> или после добавления языка в настройках Windows.';
     } else {
       el.hidden = true;
     }
@@ -930,6 +1160,7 @@
         weeklyTests: 0, weeklyCorrect: 0, weeklyTotal: 0
       },
       settings: { autoSpeak: true, soundFx: true, theme: 'light', hardcore: false },
+      bonuses: { freezes: 0, hintTokens: 0, extraLessonDate: null },
       favorites: {},   // entryId -> true — избранные слова и фразы
       customEntries: {}, // слова, добавленные из фраз и не найденные в словаре
       lastWeeklyTest: null,
@@ -956,7 +1187,20 @@
     }, s.stats || {});
     s.settings = Object.assign({ autoSpeak: true, soundFx: true, theme: 'light', hardcore: false }, s.settings || {});
     s.settings.theme = normalizeTheme(s.settings.theme);
+    s.bonuses = Object.assign({ freezes: 0, hintTokens: 0, extraLessonDate: null }, s.bonuses && typeof s.bonuses === 'object' ? s.bonuses : {});
+    s.bonuses.freezes = Math.max(0, Math.floor(Number(s.bonuses.freezes) || 0));
+    s.bonuses.hintTokens = Math.max(0, Math.floor(Number(s.bonuses.hintTokens) || 0));
+    if (typeof s.bonuses.extraLessonDate !== 'string') s.bonuses.extraLessonDate = null;
     s.completed = s.completed && typeof s.completed === 'object' ? s.completed : {};
+    // Старые записи не знали о подсказках. Считаем урок освоенным без
+    // подсказок, только если он был сдан без ошибок (score === total).
+    Object.keys(s.completed).forEach(function (id) {
+      const rec = s.completed[id];
+      if (!rec || typeof rec !== 'object' || rec.noHelp != null) return;
+      const total = Number(rec.total) || 0;
+      const best = Math.max(Number(rec.score) || 0, Number(rec.best) || 0);
+      rec.noHelp = total > 0 && best >= total;
+    });
     s.lessonHistory = Array.isArray(s.lessonHistory)
       ? s.lessonHistory.filter(function (item) { return item && item.lessonId && item.date; })
       : [];
@@ -965,10 +1209,19 @@
     s.customEntries = s.customEntries && typeof s.customEntries === 'object' && !Array.isArray(s.customEntries) ? s.customEntries : {};
     if (!s.daily || s.daily.date !== dateStr()) s.daily = { date: dateStr(), xp: 0, newLessons: 0 };
     s.updatedAt = Number(s.updatedAt) || 0;
-    const today = dateStr();
-    const yesterday = addDays(today, -1);
-    if (s.streak && s.lastStudyDate !== today && s.lastStudyDate !== yesterday) s.streak = 0;
+    reconcileStreakState(s);
     return s;
+  }
+
+  // Серия не сбрасывается, пока её покрывают купленные заморозки дня.
+  // Сами заморозки списываются в addXp(), когда пользователь возвращается.
+  function reconcileStreakState(target) {
+    if (!target || !target.streak || !target.lastStudyDate) return;
+    const today = dateStr();
+    if (target.lastStudyDate >= today) return;
+    const missedDays = Math.max(0, dayGap(target.lastStudyDate, today) - 1);
+    const freezes = Math.max(0, Math.floor(Number(target.bonuses && target.bonuses.freezes) || 0));
+    if (missedDays > freezes) target.streak = 0;
   }
 
   function saveState() {
@@ -1165,6 +1418,7 @@
   let lessonSession = null;
   let reviewSession = null;
   let weeklySession = null;
+  let xpShopOpen = false;
   let toastTimer = null;
   registerCustomEntries();
 
@@ -1175,11 +1429,73 @@
     daily.xp += amount;
     state.xp += amount;
     if (state.lastStudyDate !== today) {
-      const yesterday = addDays(today, -1);
-      state.streak = state.lastStudyDate === yesterday ? (state.streak || 0) + 1 : 1;
+      const missedDays = state.lastStudyDate ? Math.max(0, dayGap(state.lastStudyDate, today) - 1) : 0;
+      if (missedDays > 0) {
+        const freezes = state.bonuses ? Number(state.bonuses.freezes) || 0 : 0;
+        if (freezes >= missedDays) {
+          state.bonuses.freezes = freezes - missedDays;
+          state.streak = (state.streak || 0) + 1;
+          toast('Заморозка дня сохранила серию — ' + state.streak + ' ' +
+            pluralRu(state.streak, ['день', 'дня', 'дней']) + ' подряд');
+        } else {
+          state.streak = 1;
+        }
+      } else {
+        state.streak = (state.lastStudyDate === addDays(today, -1) || state.lastStudyDate === today)
+          ? (state.streak || 0) + 1
+          : 1;
+      }
       state.lastStudyDate = today;
     }
     saveState();
+  }
+
+  function extraLessonActiveToday() {
+    return !!(state.bonuses && state.bonuses.extraLessonDate === dateStr());
+  }
+
+  function dailyLessonLimit() {
+    return DAILY_NEW_LESSON_LIMIT + (extraLessonActiveToday() ? 1 : 0);
+  }
+
+  function hintTokensCount() {
+    return state.bonuses ? Math.max(0, Math.floor(Number(state.bonuses.hintTokens) || 0)) : 0;
+  }
+
+  function consumeHintToken() {
+    const count = hintTokensCount();
+    if (count <= 0) return false;
+    state.bonuses.hintTokens = count - 1;
+    saveState();
+    return true;
+  }
+
+  function buyBonus(kind) {
+    const item = BONUS_SHOP[kind];
+    if (!item) return;
+    if (kind === 'extra' && extraLessonActiveToday()) {
+      toast('Бонус «+1 урок» уже активен сегодня');
+      return;
+    }
+    if (state.xp < item.price) {
+      toast('Не хватает XP: нужно ещё ' + (item.price - state.xp));
+      return;
+    }
+    state.xp -= item.price;
+    if (!state.bonuses) state.bonuses = { freezes: 0, hintTokens: 0, extraLessonDate: null };
+    if (kind === 'freeze') state.bonuses.freezes = (Number(state.bonuses.freezes) || 0) + 1;
+    else if (kind === 'hint') state.bonuses.hintTokens = (Number(state.bonuses.hintTokens) || 0) + 1;
+    else if (kind === 'extra') state.bonuses.extraLessonDate = dateStr();
+    saveState();
+    toast(item.title + ' — куплено');
+    if (xpShopOpen) renderHome();
+  }
+
+  function hintTicketButtonHtml(id) {
+    const count = hintTokensCount();
+    if (!count) return '';
+    return '<button type="button" class="btn btn-ghost btn-small" id="' + id +
+      '" title="Жетон подсказки: ' + count + ' в запасе">Жетон подсказки (' + count + ')</button>';
   }
 
   function todayXp() {
@@ -1691,38 +2007,86 @@
     return total > 0 ? Math.max(0, Math.min(1, part / total)) : 0;
   }
 
-  function levelLessonProgress(level) {
+  function masteredLessonProgress(level) {
     const lessons = LESSONS.filter(function (lesson) { return lesson.level === level; });
-    const done = lessons.filter(function (lesson) { return !!state.completed[lesson.id]; }).length;
+    const done = lessons.filter(function (lesson) {
+      const rec = state.completed[lesson.id];
+      return !!(rec && rec.noHelp === true);
+    }).length;
     return { total: lessons.length, done: done, share: ratio(done, lessons.length) };
   }
 
-  function computeRealLevel() {
-    const a0 = levelLessonProgress('A0');
-    const a1 = levelLessonProgress('A1');
-    const a2 = levelLessonProgress('A2');
-    const accuracy = state.stats.answers ? ratio(state.stats.correct, state.stats.answers) : 0;
-    const manual = state.stats.typedAttempts ? ratio(state.stats.typedNoHintCorrect, state.stats.typedAttempts) : 0;
-    const learned = learnedEntries().length;
-    const learnedShare = ratio(learned, CATALOG.length);
-    const components = [];
-    if (a0.total) components.push({ key: 'A0', label: 'Уроки A0', weight: 25, value: a0.share, detail: a0.done + '/' + a0.total });
-    if (a1.total) components.push({ key: 'A1', label: 'Уроки A1', weight: 30, value: a1.share, detail: a1.done + '/' + a1.total });
-    if (a2.total) components.push({ key: 'A2', label: 'Уроки A2', weight: 20, value: a2.share, detail: a2.done + '/' + a2.total });
-    if (a0.total + a1.total + a2.total === 0) {
-      const allDone = completedCount();
-      components.push({ key: 'lessons', label: 'Уроки', weight: 75, value: ratio(allDone, LESSONS.length), detail: allDone + '/' + LESSONS.length });
+  // Результат последнего недельного теста. Если в старом сохранении нет
+  // lastWeeklyTestResult, берём накопленные weeklyCorrect / weeklyTotal.
+  function latestWeeklyExam() {
+    const result = state.lastWeeklyTestResult;
+    if (result && Number(result.total) > 0) {
+      const correct = Math.max(0, Number(result.correct) || 0);
+      const total = Math.max(1, Number(result.total) || 0);
+      return {
+        has: true,
+        correct: correct,
+        total: total,
+        share: ratio(correct, total),
+        date: result.date || state.lastWeeklyTest || null
+      };
     }
-    components.push({ key: 'accuracy', label: 'Точность', weight: 10, value: accuracy, detail: Math.round(accuracy * 100) + '%' });
-    components.push({ key: 'manual', label: 'Ввод без подсказок', weight: 10, value: manual, detail: Math.round(manual * 100) + '%' });
-    components.push({ key: 'words', label: 'Слова', weight: 5, value: learnedShare, detail: learned + '/' + CATALOG.length });
-    let totalWeight = 0;
-    let weighted = 0;
-    components.forEach(function (component) {
-      totalWeight += component.weight;
-      weighted += component.weight * component.value;
+    if (state.lastWeeklyTest && state.stats && Number(state.stats.weeklyTotal) > 0) {
+      const correct = Math.max(0, Number(state.stats.weeklyCorrect) || 0);
+      const total = Math.max(1, Number(state.stats.weeklyTotal) || 0);
+      return {
+        has: true,
+        correct: correct,
+        total: total,
+        share: ratio(correct, total),
+        date: state.lastWeeklyTest
+      };
+    }
+    return { has: false, correct: 0, total: 0, share: 0, date: null };
+  }
+
+  // Честный уровень: учитываются только два независимых фактора —
+  // результат недельного экзамена и уроки, освоенные без подсказок.
+  // XP, количество слов и «набитая» точность на уровень не влияют.
+  function computeRealLevel() {
+    const a0 = masteredLessonProgress('A0');
+    const a1 = masteredLessonProgress('A1');
+    const a2 = masteredLessonProgress('A2');
+    const components = [];
+    const totalLessonWeight = (a0.total ? 25 : 0) + (a1.total ? 30 : 0) + (a2.total ? 20 : 0);
+    let lessonWeighted = 0;
+    if (a0.total) {
+      lessonWeighted += 25 * a0.share;
+      components.push({ key: 'A0', label: 'Уроки A0 без подсказок', value: a0.share, detail: a0.done + '/' + a0.total });
+    }
+    if (a1.total) {
+      lessonWeighted += 30 * a1.share;
+      components.push({ key: 'A1', label: 'Уроки A1 без подсказок', value: a1.share, detail: a1.done + '/' + a1.total });
+    }
+    if (a2.total) {
+      lessonWeighted += 20 * a2.share;
+      components.push({ key: 'A2', label: 'Уроки A2 без подсказок', value: a2.share, detail: a2.done + '/' + a2.total });
+    }
+    let lessonShare = totalLessonWeight ? lessonWeighted / totalLessonWeight : 0;
+    if (!totalLessonWeight) {
+      const allDone = LESSONS.filter(function (lesson) {
+        const rec = state.completed[lesson.id];
+        return !!(rec && rec.noHelp === true);
+      }).length;
+      lessonShare = ratio(allDone, LESSONS.length);
+      components.push({ key: 'lessons', label: 'Уроки без подсказок', value: lessonShare, detail: allDone + '/' + LESSONS.length });
+    }
+    const exam = latestWeeklyExam();
+    components.push({
+      key: 'exam',
+      label: 'Недельный тест',
+      value: exam.share,
+      detail: exam.has ? exam.correct + '/' + exam.total + ' · ' + Math.round(exam.share * 100) + '%' : 'ещё не пройден'
     });
-    const score = totalWeight ? Math.max(0, Math.min(100, (weighted / totalWeight) * 100)) : 0;
+    // Уровень подтверждается только когда высоки оба показателя:
+    // слабый экзамен не даст подняться даже за все уроки, а мало уроков
+    // не даст подняться даже за идеальный экзамен.
+    const score = Math.min(lessonShare, exam.share) * 100;
     let current = REAL_LEVEL_STEPS[0];
     let next = null;
     for (let i = 0; i < REAL_LEVEL_STEPS.length; i++) {
@@ -1745,10 +2109,9 @@
       a0: a0,
       a1: a1,
       a2: a2,
-      accuracyPct: Math.round(accuracy * 100),
-      manualPct: Math.round(manual * 100),
-      learned: learned,
-      learnedTotal: CATALOG.length
+      lessonPct: Math.round(lessonShare * 100),
+      examPct: Math.round(exam.share * 100),
+      exam: exam
     };
   }
 
@@ -2072,6 +2435,7 @@
     lessonSession = null;
     reviewSession = null;
     if (hash !== '#/weekly-test') weeklySession = null;
+    xpShopOpen = false;
     signsSession = null;
     blitzSession = null;
     clearBlitzTimers();
@@ -2151,6 +2515,34 @@
         location.hash = '#/weekly-test';
       });
     }
+    const shopBtn = document.getElementById('xpShopBtn');
+    if (shopBtn) {
+      shopBtn.addEventListener('click', function () {
+        xpShopOpen = true;
+        renderHome();
+      });
+    }
+    const shopClose = document.getElementById('xpShopClose');
+    if (shopClose) {
+      shopClose.addEventListener('click', function () {
+        xpShopOpen = false;
+        renderHome();
+      });
+    }
+    const shopModal = document.getElementById('xpShopModal');
+    if (shopModal) {
+      shopModal.addEventListener('click', function (ev) {
+        if (ev.target === shopModal) {
+          xpShopOpen = false;
+          renderHome();
+        }
+      });
+    }
+    document.querySelectorAll('[data-buy-bonus]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        buyBonus(btn.getAttribute('data-buy-bonus'));
+      });
+    });
     maybeAutoStartWeeklyTest();
   }
 
@@ -2186,7 +2578,7 @@
           '<span class="real-level-track-next">' + (info.next ? 'до ' + esc(info.next) + ' · ' + pctText + '%' : 'максимальная ступень') + '</span>' +
         '</div>' +
       '</div>' +
-      '<p class="real-level-note">Оценка ' + Math.round(info.score) + '/100 по урокам A0/A1/A2, точности, ручному вводу без подсказок и изученным словам.</p>' +
+      '<p class="real-level-note">Уровень подтверждают только два фактора: результат недельного теста (' + info.examPct + '%) и уроки, пройденные без подсказок (' + info.lessonPct + '%). XP на уровень не влияет — его можно тратить на бонусы.</p>' +
       '<div class="real-level-stats">' + statsHtml + '</div>' +
     '</section>';
   }
@@ -2208,7 +2600,7 @@
       '<div class="weekly-copy">' +
         '<div class="card-kicker">Weekly Checkup</div>' +
         '<h2>Недельный тест</h2>' +
-        '<p class="weekly-desc">15 заданий: аудирование и ручной ввод без подсказок. 50% — темы последних 7 дней, 50% — ранее пройденные.</p>' +
+        '<p class="weekly-desc">15 заданий: аудирование и ручной ввод без подсказок. 50% — темы последних 7 дней, 50% — ранее пройденные. Результат теста подтверждает твой реальный уровень.</p>' +
         '<p class="muted small">' + esc(status) + '</p>' +
       '</div>' +
       '<div class="weekly-actions">' + badge +
@@ -2217,16 +2609,84 @@
     '</section>';
   }
 
+  function bonusShopItemHtml(kind) {
+    const def = BONUS_SHOP[kind];
+    if (!def) return '';
+    const price = def.price;
+    const extraActive = kind === 'extra' && extraLessonActiveToday();
+    const canBuy = state.xp >= price && !extraActive;
+    let icon = 'ticket';
+    let desc = '';
+    let owned = '';
+    if (kind === 'freeze') {
+      icon = 'snowflake';
+      desc = 'Если пропустишь день, заморозка автоматически сохранит серию. Одна заморозка закрывает один пропущенный день.';
+      owned = 'В запасе: ' + (Number(state.bonuses.freezes) || 0);
+    } else if (kind === 'hint') {
+      icon = 'ticket';
+      desc = 'Один раз подсмотреть ответ в уроке или диалоге: карточка не вернётся в конец очереди. Урок при этом не засчитается как пройденный без подсказок.';
+      owned = 'В запасе: ' + (Number(state.bonuses.hintTokens) || 0);
+    } else {
+      icon = 'plusCircle';
+      desc = 'Увеличивает дневной предел новых уроков с ' + DAILY_NEW_LESSON_LIMIT +
+        ' до ' + (DAILY_NEW_LESSON_LIMIT + 1) + ' на сегодня.';
+      owned = extraActive
+        ? 'Активно сегодня: лимит ' + dailyLessonLimit() + ' уроков'
+        : 'Сегодня лимит: ' + dailyLessonLimit() + ' уроков';
+    }
+    let label = 'Купить · ' + price + ' XP';
+    let titleAttr = '';
+    if (extraActive) {
+      label = 'Уже активно';
+      titleAttr = 'Лимит уже увеличен до ' + dailyLessonLimit() + ' уроков на сегодня';
+    } else if (state.xp < price) {
+      label = 'Нужно ' + price + ' XP';
+      titleAttr = 'Не хватает ' + (price - state.xp) + ' XP';
+    }
+    return '<li class="xp-shop-item">' +
+      '<span class="xp-shop-icon" aria-hidden="true">' + uiIcon(icon) + '</span>' +
+      '<div class="xp-shop-item-body">' +
+        '<b>' + esc(def.title) + '</b>' +
+        '<p>' + esc(desc) + '</p>' +
+        '<span class="xp-shop-owned">' + esc(owned) + '</span>' +
+      '</div>' +
+      '<button class="btn btn-primary btn-small xp-shop-buy" type="button" data-buy-bonus="' + kind + '"' +
+        (canBuy ? '' : ' disabled') +
+        (titleAttr ? ' title="' + esc(titleAttr) + '"' : '') + '>' +
+        esc(label) +
+      '</button>' +
+    '</li>';
+  }
+
+  function xpShopModalHtml() {
+    return '<div class="modal-backdrop" id="xpShopModal"' + (xpShopOpen ? '' : ' hidden') +
+      ' role="dialog" aria-modal="true" aria-labelledby="xpShopTitle">' +
+      '<div class="xp-shop" role="document">' +
+        '<div class="xp-shop-head">' +
+          '<div><div class="card-kicker">Магазин</div><h2 id="xpShopTitle">Бонусы за XP</h2></div>' +
+          '<button class="icon-btn" id="xpShopClose" type="button" aria-label="Закрыть магазин бонусов" title="Закрыть">' +
+            uiIcon('close') +
+          '</button>' +
+        '</div>' +
+        '<p class="xp-shop-balance">Доступно: <b>' + state.xp + ' XP</b></p>' +
+        '<ul class="xp-shop-list">' +
+          ['freeze', 'hint', 'extra'].map(bonusShopItemHtml).join('') +
+        '</ul>' +
+        '<p class="xp-shop-note">XP — валюта бонусов. На реальный уровень влияют только недельный тест и уроки, пройденные без подсказок.</p>' +
+      '</div>' +
+    '</div>';
+  }
+
   function dailyLoadCardHtml() {
     const count = todayNewLessons();
-    const limit = DAILY_NEW_LESSON_LIMIT;
+    const limit = dailyLessonLimit();
     const reached = count >= limit;
     const pct = Math.min(100, Math.round((count / limit) * 100));
     const next = nextLesson();
     const continueHref = next ? '#/lesson/' + next.id : '#/lessons';
     const recommendation = reached
       ? '<div class="daily-load-recommendation">' +
-          '<p><b>Дневная норма выполнена — сделайте паузу.</b> После четырёх новых уроков мозгу нужно время, ' +
+          '<p><b>Дневная норма выполнена — сделайте паузу.</b> После ' + limit + ' новых уроков мозгу нужно время, ' +
             'чтобы закрепить материал. Во сне память консолидируется, поэтому сейчас полезнее повторить слова ' +
             'или разобрать фразы. Продолжить уроки можно в любой момент — это твой выбор.</p>' +
           '<div class="daily-load-actions">' +
@@ -2242,7 +2702,7 @@
             '</a>' +
           '</p>' +
         '</div>'
-      : '<p class="real-level-note">Научный ориентир — до 4 новых уроков в день. Остальное время лучше ' +
+      : '<p class="real-level-note">Научный ориентир — до ' + limit + ' новых уроков в день. Остальное время лучше ' +
           'закреплять повторением и фразами, чтобы память успевала консолидировать материал.</p>';
     return '<section class="card daily-load-card' + (reached ? ' is-limit' : '') + '" aria-label="Дневная норма новых уроков">' +
       '<div class="daily-load-head">' +
@@ -2273,7 +2733,7 @@
 
     const plan = next
       ? '<div class="plan-lesson">' +
-          '<span class="plan-emoji">' + (next.emoji || '📘') + '</span>' +
+          '<span class="plan-emoji">' + decorEmojiHtml(next.emoji, 'book') + '</span>' +
           '<div class="plan-text">' +
             '<b>' + esc(next.title) + '</b>' +
             '<div class="plan-sub">' + esc(next.unitTitle) + ' · урок ' + (next.index + 1) + ' из ' + LESSONS.length + '</div>' +
@@ -2321,10 +2781,15 @@
       '</section>' +
       dailyLoadCardHtml() +
       '<section class="stat-grid">' +
-        '<div class="stat-card"><span class="stat-icon">⚡</span><b>' + state.xp + '</b><span>всего XP</span></div>' +
-        '<div class="stat-card"><span class="stat-icon">📖</span><b>' + learned + '</b><span>слов и фраз в изучении</span></div>' +
-        '<div class="stat-card"><span class="stat-icon">🎓</span><b>' + completed + ' / ' + LESSONS.length + '</b><span>уроков пройдено</span></div>' +
-        '<div class="stat-card"><span class="stat-icon">🎯</span><b>' + accuracy + '%</b><span>точность ответов</span></div>' +
+        '<div class="stat-card stat-card-xp">' +
+          '<span class="stat-icon">' + uiIcon('bolt') + '</span>' +
+          '<b>' + state.xp + '</b>' +
+          '<span>всего XP</span>' +
+          '<button class="xp-bonus-link" id="xpShopBtn" type="button">' + uiIcon('ticket') + ' Бонусы за XP</button>' +
+        '</div>' +
+        '<div class="stat-card"><span class="stat-icon">' + uiIcon('book') + '</span><b>' + learned + '</b><span>слов и фраз в изучении</span></div>' +
+        '<div class="stat-card"><span class="stat-icon">' + uiIcon('cap') + '</span><b>' + completed + ' / ' + LESSONS.length + '</b><span>уроков пройдено</span></div>' +
+        '<div class="stat-card"><span class="stat-icon">' + uiIcon('target') + '</span><b>' + accuracy + '%</b><span>точность ответов</span></div>' +
       '</section>' +
       realLevelCardHtml() +
       weeklyTestCardHtml() +
@@ -2352,9 +2817,10 @@
         lessonCatalogHtml() +
       '</section>' +
       '<div class="home-footer">' +
-        '<p class="tip">💡 Занимайся по 10–15 минут в день. Проговаривай слова вслух и включай озвучку — лучше всего латышский голос работает в Microsoft Edge.</p>' +
+        '<p class="tip">💡 Занимайся по 10–15 минут в день. Проговаривай слова вслух и включай озвучку — в Microsoft Edge работает системный латышский голос, а без него автоматически включается резервная озвучка через интернет.</p>' +
         '<button class="btn btn-ghost btn-small" id="resetBtn" type="button">Сбросить прогресс</button>' +
-      '</div>';
+      '</div>' +
+      xpShopModalHtml();
   }
 
   /* ---------- Список уроков ---------- */
@@ -2407,7 +2873,7 @@
         if (!unitLessons.length) return;
         html += '<section class="unit-block">' +
           '<div class="unit-head">' +
-            '<span class="unit-emoji">' + (unit.emoji || '📘') + '</span>' +
+            '<span class="unit-emoji">' + decorEmojiHtml(unit.emoji, 'book') + '</span>' +
             '<div><h2>' + esc(unit.title || '') + '</h2>' + (unit.subtitle ? '<p>' + esc(unit.subtitle) + '</p>' : '') + '</div>' +
           '</div>' +
           '<div class="lesson-list">' + unitLessons.map(lessonRowHtml).join('') + '</div>' +
@@ -2462,7 +2928,7 @@
         ? '<span class="badge badge-start">Не пройден</span>'
         : '<span class="badge badge-lock" title="Сначала пройди предыдущий урок">🔒 Не пройден</span>';
 
-    const inner = '<span class="lesson-emoji">' + (lesson.emoji || '📘') + '</span>' +
+    const inner = '<span class="lesson-emoji">' + decorEmojiHtml(lesson.emoji, 'book') + '</span>' +
       '<span class="lesson-body">' +
         '<span class="lesson-tags">' + levelBadgeHtml(level) + '<span class="category-chip">' + esc(category) + '</span></span>' +
         '<span class="lesson-title">' + esc(lesson.title || 'Урок') + '</span>' +
@@ -2606,7 +3072,7 @@
     return '' +
       '<div class="crumb"><a href="#/lessons">← Уроки</a><span>·</span><span>' + esc(lesson.unitTitle) + '</span></div>' +
       '<section class="lesson-hero">' +
-        '<div class="lesson-hero-emoji">' + (lesson.emoji || '📘') + '</div>' +
+        '<div class="lesson-hero-emoji">' + decorEmojiHtml(lesson.emoji, 'book') + '</div>' +
         '<div>' +
           '<p class="card-kicker">Урок ' + (lesson.index + 1) + ' из ' + LESSONS.length + '</p>' +
           '<h1>' + esc(lesson.title) + '</h1>' +
@@ -3056,6 +3522,7 @@
       dialogue: null,
       autoSayText: null,
       requeued: 0,
+      helpUsed: false,
       saved: false,
       combo: 0,
       comboFlash: 0,
@@ -3317,6 +3784,7 @@
               '<div class="type-actions">' +
                 '<button type="submit" class="btn btn-primary" id="checkBtn">Проверить</button>' +
                 '<button type="button" class="btn btn-ghost" id="showAnswerBtn">Не знаю</button>' +
+                hintTicketButtonHtml('useHintTicketBtn') +
               '</div>') +
           '</form>' +
         '</div>' +
@@ -3554,6 +4022,7 @@
         const remindButton = noHelp
           ? '<button type="button" class="btn btn-ghost btn-small" id="dialogueRemindBtn">Напомнить ответ</button>'
           : '';
+        const ticketButton = noHelp ? '' : hintTicketButtonHtml('dialogueHintTicketBtn');
         const retryNote = noHelp
           ? '<p class="dialogue-nohelp">Это задание вернулось для закрепления без подсказок. ' +
             'Если забыл фразу, нажми «Напомнить ответ».</p>'
@@ -3570,6 +4039,7 @@
                 '<button type="submit" class="btn btn-primary" id="dialogueCheckBtn">Ответить</button>' +
                 hintButton +
                 showAnswerButton +
+                ticketButton +
                 remindButton +
               '</div>' +
             '</form>' +
@@ -3670,6 +4140,7 @@
     if (!s || !d || !ex || ex.type !== 'dialogue' || s.feedback || !ex.noHelp) return;
     const step = ex.steps[d.stepIndex];
     if (!step || step.speaker !== 'user') return;
+    s.helpUsed = true;
     s.feedback = {
       isCorrect: true,
       helped: true,
@@ -3694,6 +4165,7 @@
     let title;
     if (fb.reminded) title = 'Напоминание ответа';
     else if (fb.helped) title = 'Пройдено с помощью';
+    else if (fb.ticketUsed) title = 'Ответ подсмотрен по жетону';
     else if (fb.isCorrect) {
       if (fb.variant) title = 'Засчитано! Отличный вариант';
       else if (fb.synonym) title = 'Засчитано! Отличный синоним';
@@ -3742,6 +4214,8 @@
       masteryNote = '<div class="muted small" style="margin-top:6px">Карточка вернётся в конец очереди — попробуй ещё раз, когда вспомнишь фразу.</div>';
     } else if (fb.helped) {
       masteryNote = '<div class="muted small" style="margin-top:6px">Задание вернётся в конец очереди — закрепи его без подсказок.</div>';
+    } else if (fb.ticketUsed) {
+      masteryNote = '<div class="muted small" style="margin-top:6px">Жетон снял штраф: задание не вернётся в конец очереди. Урок не будет засчитан как пройденный без подсказок.</div>';
     } else if (!fb.isCorrect) {
       masteryNote = '<div class="muted small" style="margin-top:6px">Задание вернётся в конец очереди — реши его ещё раз, чтобы завершить урок.</div>';
     }
@@ -3751,8 +4225,8 @@
         favoriteButtonHtml(entry.id, entry.lv)
       : '<span></span>');
 
-    return '<div class="feedback ' + ((fb.helped || fb.reminded) ? 'helped' : (fb.isCorrect ? 'good' : 'bad')) + '">' +
-      '<div class="feedback-icon">' + (fb.reminded ? '💡' : (fb.helped ? '🤝' : (fb.isCorrect ? '✓' : '✕'))) + '</div>' +
+    return '<div class="feedback ' + ((fb.helped || fb.reminded || fb.ticketUsed) ? 'helped' : (fb.isCorrect ? 'good' : 'bad')) + '">' +
+      '<div class="feedback-icon">' + (fb.ticketUsed ? uiIcon('ticket') : (fb.reminded ? '💡' : (fb.helped ? '🤝' : (fb.isCorrect ? '✓' : '✕')))) + '</div>' +
       '<div class="feedback-body">' +
         '<div class="feedback-title">' + title + '</div>' +
         answerHtml +
@@ -3880,10 +4354,36 @@
       const show = document.getElementById('showAnswerBtn');
       if (show) {
         show.addEventListener('click', function () {
+          s.helpUsed = true;
           s.typed = input ? input.value : '';
           s.feedback = { isCorrect: false, approx: false, pickedIndex: null };
           recordTypedAttempt(false, false);
           recordAnswer(false, ex);
+          autoSay(ex.entry.lv);
+          renderLessonSession();
+        });
+      }
+      const hintTicket = document.getElementById('useHintTicketBtn');
+      if (hintTicket) {
+        hintTicket.addEventListener('click', function () {
+          if (!consumeHintToken()) {
+            toast('Жетонов подсказки нет');
+            return;
+          }
+          s.helpUsed = true;
+          s.typed = input ? input.value : '';
+          s.feedback = {
+            isCorrect: true,
+            helped: false,
+            ticketUsed: true,
+            approx: false,
+            synonym: false,
+            variant: false,
+            typo: false,
+            pickedIndex: null,
+            expected: ex.answer
+          };
+          recordAnswer(true, ex);
           autoSay(ex.entry.lv);
           renderLessonSession();
         });
@@ -3915,6 +4415,7 @@
           d.typed = input ? input.value : d.typed;
           d.hint = !d.hint;
           if (d.hint) {
+            s.helpUsed = true;
             d.hintUsed = true;
             d.helpUsed = true;
           }
@@ -3929,9 +4430,25 @@
           if (!d || !step || step.speaker !== 'user') return;
           d.typed = step.answer;
           d.showAnswer = true;
+          s.helpUsed = true;
           d.hintUsed = true;
           d.helpUsed = true;
           autoSay(step.answer);
+          renderLessonSession();
+        });
+      }
+      const dialogueTicket = document.getElementById('dialogueHintTicketBtn');
+      if (dialogueTicket) {
+        dialogueTicket.addEventListener('click', function () {
+          const d = s.dialogue;
+          if (!d) return;
+          if (!consumeHintToken()) {
+            toast('Жетонов подсказки нет');
+            return;
+          }
+          s.helpUsed = true;
+          d.typed = input ? input.value : d.typed;
+          d.showAnswer = true;
           renderLessonSession();
         });
       }
@@ -4070,7 +4587,11 @@
         score: s.correct,
         total: total,
         best: Math.max(prev ? (prev.best || 0) : 0, s.correct),
-        date: today
+        date: today,
+        // Урок засчитывается как освоенный без подсказок только если
+        // в этом прохождении не использовались «Не знаю», подсказки и
+        // жетоны. Однажды полученная отметка не сгорает при перепрохождении.
+        noHelp: !!(prev && prev.noHelp) || !s.helpUsed
       };
       if (!Array.isArray(state.lessonHistory)) state.lessonHistory = [];
       state.lessonHistory.push({ lessonId: lesson.id, date: today });
@@ -4336,14 +4857,15 @@
     if (!s) return;
     if (!s.saved) {
       const today = dateStr();
-      const info = computeRealLevel();
       state.lastWeeklyTest = today;
       state.lastWeeklyTestResult = {
         date: today,
         correct: s.correct,
         total: s.exercises.length,
-        level: info.level
+        pct: s.exercises.length ? Math.round((s.correct / s.exercises.length) * 100) : 0
       };
+      // Уровень пересчитываем уже с учётом только что сданного экзамена.
+      state.lastWeeklyTestResult.level = computeRealLevel().level;
       state.stats.weeklyTests = (state.stats.weeklyTests || 0) + 1;
       saveState();
       s.saved = true;
@@ -4427,13 +4949,32 @@
     '<section class="card how-card">' +
       '<h2>Как это работает</h2>' +
       '<ul class="how-list">' +
-        '<li>Карточка показывает слово или фразу по-латышски — вспомни значение и проверь себя.</li>' +
-        '<li>«Показать ответ» откроет перевод, транскрипцию и контекстную фразу, а карточка вернётся в конец очереди для повторной проверки.</li>' +
-        '<li>«Снова (1 мин)» — карточка вернётся в конец текущей сессии и снова появится через 1 минуту.</li>' +
-        '<li>«Трудно (12 ч)», «Хорошо (1 дн)», «Легко (4 дн)» — следующее повторение через выбранный интервал.</li>' +
+        '<li>Карточка показывает слово или фразу на латышском или русском — направление перевода зависит от самой карточки.</li>' +
+        '<li>«Знаю» открывает поле ручного ввода. Верный перевод засчитывает карточку и увеличивает интервал следующего повторения.</li>' +
+        '<li>«Не знаю» сразу показывает правильный перевод, русскую транскрипцию и контекстную фразу. Карточка вернётся в следующую сессию, а не в конец текущей.</li>' +
+        '<li>После верного ответа направление перевода меняется: тренируются и узнавание, и активное владение словом.</li>' +
+        '<li>Если ответ нужно ввести по-латышски, под полем появляется наша 33-буквенная клавиатура.</li>' +
         '<li>Озвучку можно включить кнопкой 🔊 — она помогает запомнить произношение.</li>' +
       '</ul>' +
     '</section>';
+  }
+
+  // Карточка сама задаёт направление перевода. Если направление ещё не
+  // сохранено, делим карточки детерминированно, чтобы с первых сессий
+  // встречались оба типа: латышский → русский и русский → латышский.
+  function defaultReviewDirection(entry) {
+    const meaning = resolveEntryMeaning(entry);
+    if (!meaning.ru) return 'lv-ru';
+    const id = String(entry && entry.id || '');
+    let sum = 0;
+    for (let i = 0; i < id.length; i++) sum += id.charCodeAt(i);
+    return sum % 2 === 0 ? 'lv-ru' : 'ru-lv';
+  }
+
+  function reviewDirectionFor(entry) {
+    const rec = entry ? state.srs[entry.id] : null;
+    if (rec && (rec.reviewDir === 'ru-lv' || rec.reviewDir === 'lv-ru')) return rec.reviewDir;
+    return defaultReviewDirection(entry);
   }
 
   function startReview(entries) {
@@ -4441,13 +4982,15 @@
     reviewSession = {
       queue: shuffle(entries),
       current: null,
-      revealed: false,
+      direction: 'lv-ru',
+      mode: 'choice', // choice → input (Знаю) или answer (Не знаю / ошибка)
+      typed: '',
+      result: null,
       reviewed: 0,
       correct: 0,
       xp: 0,
       done: false,
-      progressShown: 0,
-      currentRequeued: false
+      progressShown: 0
     };
     nextReviewCard();
     renderReviewSession();
@@ -4460,36 +5003,152 @@
     if (!s.queue.length) {
       s.current = null;
       s.done = true;
-      s.revealed = false;
+      s.mode = 'choice';
+      s.typed = '';
+      s.result = null;
       return;
     }
     s.current = s.queue.shift();
-    s.revealed = false;
-    s.currentRequeued = false;
+    s.direction = reviewDirectionFor(s.current);
+    s.mode = 'choice';
+    s.typed = '';
+    s.result = null;
   }
 
-  function reviewRating(key) {
-    for (let i = 0; i < REVIEW_RATINGS.length; i++) {
-      if (REVIEW_RATINGS[i].key === key) return REVIEW_RATINGS[i];
-    }
-    return null;
+  function reviewCardData(entry, direction) {
+    const meaning = resolveEntryMeaning(entry);
+    const context = meaning.context;
+    const translation = meaning.ru || (context && context.ru) || '';
+    const translationFromContext = !meaning.ru && !!(context && context.ru);
+    const promptIsLv = direction !== 'ru-lv';
+    return {
+      meaning: meaning,
+      context: context,
+      translation: translation,
+      translationFromContext: translationFromContext,
+      promptIsLv: promptIsLv,
+      expected: promptIsLv ? translation : entry.lv
+    };
   }
 
-  function intervalForRating(rating) {
-    const config = reviewRating(rating);
-    return config ? config.interval : REVIEW_RATINGS[0].interval;
-  }
-
-  function revealReviewAnswer() {
+  function openReviewInput() {
     const s = reviewSession;
-    if (!s || !s.current || s.revealed) return;
-    s.revealed = true;
-    if (!s.currentRequeued) {
-      s.queue.push(s.current);
-      s.currentRequeued = true;
-    }
-    autoSay(s.current.lv);
+    if (!s || !s.current) return;
+    s.mode = 'input';
+    s.typed = '';
     renderReviewSession();
+  }
+
+  function ensureReviewRecord(entry) {
+    const now = Date.now();
+    let rec = state.srs[entry.id];
+    if (!rec) {
+      rec = { box: 0, due: now, reps: 0, lapses: 0, learnedAt: now };
+      state.srs[entry.id] = rec;
+    }
+    return rec;
+  }
+
+  // Планирует следующее повторение. Важно: текущая очередь не меняется,
+  // поэтому «Не знаю» и неверный ответ не зацикливают сессию.
+  function applyReviewOutcome(entry, outcome, direction) {
+    const rec = ensureReviewRecord(entry);
+    const now = Date.now();
+    let box = Math.max(0, Math.floor(Number(rec.box) || 0));
+    if (outcome === 'know') {
+      box = Math.min(5, box + 1);
+      const days = REVIEW_BOX_INTERVALS_DAYS[Math.max(0, box - 1)] || REVIEW_BOX_INTERVALS_DAYS[0];
+      rec.box = box;
+      rec.due = now + days * 24 * 60 * 60 * 1000;
+      // После верного ответа меняем направление перевода.
+      // Обратное направление доступно только при прямом русском переводе.
+      const meaning = resolveEntryMeaning(entry);
+      rec.reviewDir = meaning.ru
+        ? (direction === 'lv-ru' ? 'ru-lv' : 'lv-ru')
+        : 'lv-ru';
+    } else {
+      box = Math.max(0, box - 1);
+      rec.box = box;
+      rec.lapses = (Number(rec.lapses) || 0) + 1;
+      rec.due = now + REVIEW_AGAIN_INTERVAL_MS;
+    }
+    rec.reps = (Number(rec.reps) || 0) + 1;
+    return rec;
+  }
+
+  function submitReviewKnow(typed) {
+    const s = reviewSession;
+    if (!s || !s.current || s.mode !== 'input') return;
+    const entry = s.current;
+    const data = reviewCardData(entry, s.direction);
+    if (!typed || !String(typed).trim()) {
+      toast('Сначала введи перевод');
+      return;
+    }
+    if (!data.expected) {
+      // У карточки нет перевода для проверки — показываем ответ без штрафа.
+      markReviewUnknown();
+      return;
+    }
+    s.typed = String(typed);
+    const result = checkTyped(typed, data.expected);
+    state.stats.answers += 1;
+    state.stats.reviews += 1;
+    s.reviewed += 1;
+    recordTypedAttempt(result.correct, false);
+    if (result.correct) {
+      s.correct += 1;
+      state.stats.correct += 1;
+      s.xp += REVIEW_XP;
+      const rec = applyReviewOutcome(entry, 'know', s.direction);
+      addXp(REVIEW_XP);
+      saveState();
+      nextReviewCard();
+      renderReviewSession();
+      if (s.done) {
+        celebrate();
+        playSfx('fanfare');
+      } else {
+        playSfx('correct');
+      }
+      toast('Верно! Следующее повторение — ' + formatInterval(rec.due - Date.now()));
+      return;
+    }
+    applyReviewOutcome(entry, 'fail', s.direction);
+    s.mode = 'answer';
+    s.result = { status: 'wrong', isCorrect: false, typed: s.typed, expected: data.expected };
+    saveState();
+    playSfx('wrong');
+    renderReviewSession();
+  }
+
+  function markReviewUnknown() {
+    const s = reviewSession;
+    if (!s || !s.current || s.mode === 'answer') return;
+    const entry = s.current;
+    const data = reviewCardData(entry, s.direction);
+    state.stats.answers += 1;
+    state.stats.reviews += 1;
+    s.reviewed += 1;
+    applyReviewOutcome(entry, 'fail', s.direction);
+    s.mode = 'answer';
+    s.result = { status: 'unknown', isCorrect: false, typed: s.typed || '', expected: data.expected };
+    saveState();
+    playSfx('wrong');
+    autoSay(entry.lv);
+    renderReviewSession();
+  }
+
+  function continueReviewSession() {
+    const s = reviewSession;
+    if (!s || s.mode !== 'answer') return;
+    nextReviewCard();
+    saveState();
+    renderReviewSession();
+    if (s.done) {
+      celebrate();
+      playSfx('fanfare');
+    }
   }
 
   function renderReviewSession() {
@@ -4507,24 +5166,77 @@
     }
 
     const entry = s.current;
+    if (!entry) {
+      s.done = true;
+      renderReviewSession();
+      return;
+    }
+    const data = reviewCardData(entry, s.direction);
     const remaining = s.queue.length + 1;
     const pct = Math.round((s.reviewed / Math.max(1, s.reviewed + remaining)) * 100);
     const shownPct = typeof s.progressShown === 'number' ? s.progressShown : 0;
-    const meaning = resolveEntryMeaning(entry);
-    const context = meaning.context;
-    const translation = meaning.ru || (context && context.ru) || '';
-    const translationFromContext = !meaning.ru && !!(context && context.ru);
+    const context = data.context;
+    const translation = data.translation;
     const contextHtml = context && normalizeText(context.lv) !== normalizeText(entry.lv)
       ? '<div class="review-context">' +
           '<div class="review-context-title">Контекстная фраза</div>' +
           '<div class="review-context-lv">' +
             lvPhraseHtml(context.lv, { lessonId: context.lessonId || entry.lessonId || '' }) +
           '</div>' +
-          (context.ru && !translationFromContext
+          (context.ru && !data.translationFromContext
             ? '<div class="review-context-ru">' + esc(context.ru) + '</div>'
             : '') +
         '</div>'
       : '';
+    const promptHtml = data.promptIsLv
+      ? '<div class="flash-prompt-row">' +
+          '<div class="flash-prompt-lv">' + lvPhraseHtml(entry.lv, { lessonId: entry.lessonId || '' }) + '</div>' +
+          '<button class="speak-btn" type="button" data-speak="' + esc(entry.lv) + '" aria-label="Прослушать">🔊</button>' +
+        '</div>'
+      : '<div class="flash-prompt-ru">' + (translation ? esc(translation) : '—') + '</div>';
+    let hint = '';
+    if (s.mode === 'choice') hint = 'Вспомни перевод' + (entry.kind === 'phrase' ? ' фразы' : ' слова');
+    else if (s.mode === 'input') hint = 'Ручной ввод · ' + (data.promptIsLv ? 'по-русски' : 'по-латышски');
+    let answerBlock = '';
+    if (s.mode === 'answer') {
+      answerBlock = '<div class="flash-divider"></div>';
+      if (data.promptIsLv) {
+        answerBlock += '<div class="flash-answer-label">Правильный перевод</div>' +
+          '<div class="flash-ru">' + (translation ? esc(translation) : '—') + '</div>';
+      } else {
+        answerBlock += '<div class="flash-answer-label">Правильный ответ</div>' +
+          '<div class="flash-ru flash-answer-lv">' + lvPhraseHtml(entry.lv, { lessonId: entry.lessonId || '' }) + '</div>' +
+          (translation ? '<div class="review-answer-ru">' + esc(translation) + '</div>' : '');
+      }
+      answerBlock += '<div class="review-answer-label">Русская транскрипция</div>' +
+        '<div class="review-phonetic">' + phoneticInfoHtml(entry.lv, 'lg', data.meaning.transcription) + '</div>' +
+        contextHtml;
+    }
+    let controls = '';
+    if (s.mode === 'choice') {
+      controls = '<div class="review-choice-row">' +
+        '<button class="btn btn-primary btn-big" id="reviewKnowBtn" type="button">Знаю</button>' +
+        '<button class="btn btn-secondary btn-big" id="reviewDontKnowBtn" type="button">Не знаю</button>' +
+      '</div>';
+    } else if (s.mode === 'input') {
+      controls = '<form id="reviewForm" class="type-form review-form" autocomplete="off">' +
+        '<input id="reviewInput" class="type-input" type="text" placeholder="' +
+          (data.promptIsLv ? 'Напиши перевод по-русски…' : 'Напиши по-латышски…') +
+          '" spellcheck="false" autocapitalize="off" autocomplete="off" value="' + esc(s.typed || '') + '">' +
+        (data.promptIsLv ? '' : '<div class="letters" aria-label="Латышская клавиатура">' +
+          letterButtonsHtml('reviewInput', false) + '</div>') +
+        '<div class="type-actions review-form-actions">' +
+          '<button type="submit" class="btn btn-primary">Проверить</button>' +
+          '<button type="button" class="btn btn-ghost" id="reviewDontKnowBtn">Не знаю</button>' +
+        '</div>' +
+      '</form>';
+    } else {
+      controls = '<div class="review-answer-actions">' +
+        '<button class="btn btn-primary btn-big" id="reviewNextBtn" type="button">' +
+          (s.queue.length ? 'Дальше →' : 'Завершить') +
+        '</button>' +
+      '</div>';
+    }
     app.innerHTML = '' +
       '<div class="exercise-top">' +
         '<button class="icon-btn" id="exitReview" type="button" title="Закончить повторение" aria-label="Закончить повторение">✕</button>' +
@@ -4535,36 +5247,19 @@
         '<div class="flashcard">' +
           '<div class="flash-side">' +
             '<div class="flash-top">' +
-              '<div class="card-kicker">' + (entry.kind === 'phrase' ? 'Фраза' : 'Слово') + ' · латышский</div>' +
+              '<div class="card-kicker">' + (entry.kind === 'phrase' ? 'Фраза' : 'Слово') + ' · ' +
+                (data.promptIsLv ? 'латышский → русский' : 'русский → латышский') + '</div>' +
               favoriteButtonHtml(entry.id, entry.lv) +
             '</div>' +
-            '<div class="flash-prompt-row">' +
-              '<div class="flash-prompt-lv">' + lvPhraseHtml(entry.lv, { lessonId: entry.lessonId || '' }) + '</div>' +
-              '<button class="speak-btn" type="button" data-speak="' + esc(entry.lv) + '" aria-label="Прослушать">🔊</button>' +
-            '</div>' +
-            (s.revealed
-              ? '<div class="flash-divider"></div>' +
-                (translation
-                  ? '<div class="flash-answer-label">' +
-                      (translationFromContext ? 'Перевод по контексту' : 'Перевод') +
-                    '</div>' +
-                    '<div class="flash-ru">' + esc(translation) + '</div>'
-                  : '') +
-                phoneticInfoHtml(entry.lv, 'lg', meaning.transcription) +
-                contextHtml
-              : '<p class="flash-hint">Вспомни значение' + (entry.kind === 'phrase' ? ' фразы' : ' слова') + '</p>') +
+            promptHtml +
+            answerBlock +
+            (hint ? '<p class="flash-hint">' + esc(hint) + '</p>' : '') +
           '</div>' +
         '</div>' +
-        (!s.revealed
-          ? '<button class="btn btn-primary btn-big" id="revealBtn" type="button">Показать ответ</button>'
-          : '<div class="rating-row">' +
-              REVIEW_RATINGS.map(function (rating) {
-                return '<button class="btn rating-btn ' + rating.key + '" type="button" data-rating="' + rating.key + '">' +
-                  rating.label + '<small>(' + rating.hint + ')</small>' +
-                '</button>';
-              }).join('') +
-            '</div>') +
-        '<div class="kbd-hint">' + (s.revealed ? 'Клавиши 1–4 — оценить карточку' : 'Enter — показать ответ') + '</div>' +
+        controls +
+        '<div class="kbd-hint">' +
+          (s.mode === 'answer' ? 'Enter — дальше' : (s.mode === 'input' ? 'Enter — проверить ответ' : 'Выбери «Знаю» или «Не знаю»')) +
+        '</div>' +
       '</div>';
 
     const progressFill = document.getElementById('reviewProgressFill');
@@ -4575,73 +5270,34 @@
     }
     s.progressShown = pct;
 
-    const reveal = document.getElementById('revealBtn');
-    if (reveal) {
-      reveal.addEventListener('click', function () {
-        revealReviewAnswer();
+    const know = document.getElementById('reviewKnowBtn');
+    if (know) know.addEventListener('click', openReviewInput);
+    document.querySelectorAll('#reviewDontKnowBtn').forEach(function (btn) {
+      btn.addEventListener('click', markReviewUnknown);
+    });
+    const form = document.getElementById('reviewForm');
+    const input = document.getElementById('reviewInput');
+    if (form) {
+      form.addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        submitReviewKnow(input ? input.value : '');
       });
     }
-    document.querySelectorAll('.rating-btn').forEach(function (btn) {
-      btn.addEventListener('click', function () { rateCard(btn.dataset.rating); });
-    });
+    if (input) {
+      input.focus();
+      document.querySelectorAll('.letter-btn').forEach(function (btn) {
+        btn.addEventListener('mousedown', function (ev) { ev.preventDefault(); });
+        btn.addEventListener('click', function () { activateLetterButton(btn, 'reviewInput'); });
+      });
+    }
+    const next = document.getElementById('reviewNextBtn');
+    if (next) next.addEventListener('click', continueReviewSession);
     const exit = document.getElementById('exitReview');
     if (exit) {
       exit.addEventListener('click', function () {
         reviewSession = null;
         renderRoute();
       });
-    }
-  }
-
-  function rateCard(rating) {
-    const s = reviewSession;
-    if (!s || !s.current) return;
-    const entry = s.current;
-    const now = Date.now();
-    let rec = state.srs[entry.id];
-    if (!rec) {
-      rec = { box: 0, due: now, reps: 0, lapses: 0, learnedAt: now };
-      state.srs[entry.id] = rec;
-    }
-    const ratingConfig = reviewRating(rating) || REVIEW_RATINGS[0];
-    let box = rec.box || 0;
-
-    if (rating === 'again') {
-      rec.lapses = (rec.lapses || 0) + 1;
-      box = 0;
-      if (!s.currentRequeued) s.queue.push(entry);
-    } else if (rating === 'hard') {
-      box = Math.max(1, box);
-    } else if (rating === 'good') {
-      box = Math.min(5, box + 1);
-    } else {
-      box = Math.min(5, box + 2);
-    }
-    rec.due = now + ratingConfig.interval;
-    rec.box = box;
-    rec.reps = (rec.reps || 0) + 1;
-
-    s.reviewed += 1;
-    const ok = rating !== 'again';
-    if (ok) {
-      s.correct += 1;
-      state.stats.correct += 1;
-    }
-    state.stats.answers += 1;
-    state.stats.reviews += 1;
-    s.xp += REVIEW_XP;
-    addXp(REVIEW_XP);
-
-    nextReviewCard();
-    if (s.done) {
-      saveState();
-      renderReviewSession();
-      celebrate();
-      playSfx('fanfare');
-    } else {
-      saveState();
-      renderReviewSession();
-      playSfx(ok ? 'correct' : 'wrong');
     }
   }
 
@@ -4694,7 +5350,7 @@
           '</article>';
         }).join('') +
       '</section>' +
-      '<section class="card note-card"><p>💡 Хочешь услышать настоящую латышскую речь? Озвучка работает через системный голос браузера. Если латышского голоса нет, установи его в настройках языка Windows или открой приложение в Microsoft Edge.</p></section>';
+      '<section class="card note-card"><p>💡 Хочешь услышать настоящую латышскую речь? В Microsoft Edge и большинстве браузеров работает системный латышский голос. Если его нет (например, на iPhone или в Telegram), приложение автоматически включает резервную озвучку через интернет — проверь, что сеть доступна.</p></section>';
   }
 
   /* ---------- Грамматика ---------- */
@@ -5012,6 +5668,11 @@
   function onDocumentKeydown(ev) {
     const tag = ev.target && ev.target.tagName ? ev.target.tagName : '';
     const isTypingField = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+    if (ev.key === 'Escape' && xpShopOpen) {
+      xpShopOpen = false;
+      renderHome();
+      return;
+    }
     const infoPopover = document.getElementById('wordInfoPopover');
     if (ev.key === 'Escape' && infoPopover && infoPopover.classList.contains('show')) {
       hideWordInfo();
@@ -5049,16 +5710,11 @@
     }
 
     if (reviewSession && !reviewSession.done && !isTypingField) {
-      if (ev.key === 'Enter') {
-        if (!reviewSession.revealed) {
-          revealReviewAnswer();
-        }
-        return;
+      if (ev.key === 'Enter' && reviewSession.mode === 'answer') {
+        ev.preventDefault();
+        continueReviewSession();
       }
-      if (reviewSession.revealed && ev.key >= '1' && ev.key <= '4') {
-        const map = { '1': 'again', '2': 'hard', '3': 'good', '4': 'easy' };
-        if (document.querySelector('.rating-btn')) rateCard(map[ev.key]);
-      }
+      return;
     }
   }
 
@@ -5081,7 +5737,7 @@
         '<div><b>Вывески и меню</b><p>20 реальных латвийских надписей</p></div>' +
       '</a>' +
       '<a class="card trainee-card" href="#/blitz">' +
-        '<span class="trainee-emoji">⚡</span>' +
+        '<span class="trainee-emoji">' + uiIcon('bolt') + '</span>' +
         '<div><b>Блиц на кассе</b><p>15 быстрых вопросов · таймер 8 секунд</p></div>' +
       '</a>' +
     '</section>';
@@ -5278,7 +5934,7 @@
 
     app.innerHTML =
       '<section class="page-head">' +
-        '<div><h1>⚡ Блиц на кассе</h1><p class="page-sub">15 быстрых вопросов кассира и официанта. Слушай, отвечай за 8 секунд.</p></div>' +
+        '<div><h1>' + uiIcon('bolt') + ' Блиц на кассе</h1><p class="page-sub">15 быстрых вопросов кассира и официанта. Слушай, отвечай за 8 секунд.</p></div>' +
         '<div class="page-progress"><b>' + (blitzSession.pos + 1) + '/' + total + '</b><span>вопрос</span></div>' +
       '</section>' +
       '<section class="card blitz-card">' +
