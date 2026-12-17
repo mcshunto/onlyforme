@@ -5,7 +5,10 @@
  * который работает из РФ. API-ключ для него необязателен: если поле пустое,
  * запрос всё равно уходит напрямую на URL воркера (без заголовка Authorization).
  * При открытии #/ai-chat селектор провайдера получает и выбирает Cloudflare,
- * а все fetch-запросы к /chat/completions перенаправляются на этот воркер.
+ * а все fetch-запросы к /chat/completions, groq.com и azure.com (включая
+ * сохранённого в localStorage старого провайдера) перенаправляются на этот
+ * воркер. Для перенаправленных запросов действует таймаут 15 секунд, чтобы
+ * индикатор «Собеседник печатает...» не мог висеть бесконечно.
  *
  * Публичный API:
  *   await SveikiAI.ask("Привет!");
@@ -26,16 +29,20 @@
   const SETTINGS_KEY = 'sveiki-ai-cfg';
   const DEFAULT_PROVIDER = 'cloudflare';
   const CLOUDFLARE_WORKER_URL = ["https:/", "long-band-d6dc.shuterv208.workers.dev"].join("/");
-  const CLOUDFLARE_OPTION_LABEL = 'Cloudflare Workers AI (long-band-d6dc.shuterv208.workers.dev)';
+  const AI_LABEL_TEXT = 'CLOUDFLARE AI · LLAMA 3.3';
+  const CLOUDFLARE_OPTION_LABEL = AI_LABEL_TEXT;
   const AI_CHAT_ROUTE = '#/ai-chat';
   const AI_SCREEN_PADDING_CLASS = 'svai-ai-screen-padding';
   const AI_ROUTE_POLL_MS = 100;
   const AI_ROUTE_MAX_TICKS = 60;
+  const AI_REQUEST_TIMEOUT_MS = 15000;
+  const LEGACY_AI_HOST_RE = /(^|\.)(groq|azure)\.com$/i;
+  const WORKER_HOST = 'long-band-d6dc.shuterv208.workers.dev';
 
   const PROVIDERS = Object.freeze({
     cloudflare: Object.freeze({
       id: 'cloudflare',
-      label: 'Cloudflare Workers AI · бесплатно, работает из РФ',
+      label: AI_LABEL_TEXT,
       url: CLOUDFLARE_WORKER_URL,
       model: '',
       requiresKey: false,
@@ -118,6 +125,7 @@
     } catch (error) {
       console.warn('[AI] Не удалось сохранить настройки:', error && error.message);
     }
+    invalidateLegacyProviderState();
 
     try {
       window.dispatchEvent(new CustomEvent('sveiki-ai-settings-changed', {
@@ -170,6 +178,131 @@
   // Перехват fetch: /chat/completions -> Cloudflare Worker
   // ---------------------------------------------------------------------------
 
+  function getUrlHostname(url) {
+    try {
+      return new URL(String(url), window.location.href).hostname.toLowerCase();
+    } catch (error) {
+      return '';
+    }
+  }
+
+  function isLegacyProviderId(providerId) {
+    return /^(groq|azure|azure-openai|openai|openrouter|anthropic|gemini|google|mistral|together|ollama)/i
+      .test(String(providerId || '').trim());
+  }
+
+  let legacyProviderStateCache = null;
+
+  function collectLegacyProviderState() {
+    const endpoints = [];
+    let legacy = false;
+    const seen = typeof WeakSet === 'function' ? new WeakSet() : null;
+
+    function addEndpoint(value) {
+      const text = String(value || '').trim();
+      if (!/^(?:https?:)?\/\//i.test(text)) return;
+      if (!LEGACY_AI_HOST_RE.test(getUrlHostname(text))) return;
+      if (endpoints.indexOf(text) === -1) endpoints.push(text);
+      legacy = true;
+    }
+
+    function inspectString(key, value) {
+      const text = String(value || '').trim();
+      if (!text) return;
+      const keyText = String(key || '').toLowerCase();
+
+      if (/provider/.test(keyText) && isLegacyProviderId(text)) legacy = true;
+      if (/provider|url|endpoint|base|host|api/.test(keyText)) {
+        if (/groq|azure/i.test(text)) legacy = true;
+        addEndpoint(text);
+      }
+      if (/groq|azure/i.test(text) && /(chat|completion|inference|api)/i.test(text)) legacy = true;
+    }
+
+    function walk(value, depth) {
+      if (value == null || depth > 8 || typeof value !== 'object') return;
+      if (seen) {
+        if (seen.has(value)) return;
+        seen.add(value);
+      }
+
+      let keys;
+      try {
+        keys = Object.keys(value);
+      } catch (error) {
+        return;
+      }
+
+      for (let index = 0; index < keys.length; index += 1) {
+        const key = keys[index];
+        let child;
+        try {
+          child = value[key];
+        } catch (error) {
+          continue;
+        }
+        if (typeof child === 'string') inspectString(key, child);
+        else if (child && typeof child === 'object') walk(child, depth + 1);
+      }
+    }
+
+    try {
+      const storage = window.localStorage;
+      if (!storage) return { legacy: false, endpoints: endpoints };
+
+      for (let index = 0; index < storage.length; index += 1) {
+        const key = typeof storage.key === 'function' ? storage.key(index) : '';
+        if (!key) continue;
+
+        let raw;
+        try {
+          raw = storage.getItem(key);
+        } catch (error) {
+          continue;
+        }
+        if (!raw || raw.length > 400000) continue;
+
+        let parsed = null;
+        try {
+          parsed = JSON.parse(raw);
+        } catch (error) {
+          parsed = null;
+        }
+
+        if (parsed !== null && typeof parsed === 'object') {
+          walk(parsed, 0);
+        } else if (key === SETTINGS_KEY || /^(provider|aiprovider|ai_provider)$/i.test(key)) {
+          if (isLegacyProviderId(raw)) legacy = true;
+        } else if (
+          raw.length < 300 &&
+          /provider|ai|model|chat|api/i.test(key) &&
+          /groq|azure/i.test(raw)
+        ) {
+          legacy = true;
+        }
+      }
+    } catch (error) {
+      // localStorage может быть недоступен в приватном режиме.
+    }
+
+    return { legacy: legacy, endpoints: endpoints };
+  }
+
+  function getLegacyProviderState() {
+    const now = Date.now();
+    if (legacyProviderStateCache && now - legacyProviderStateCache.time < 2000) {
+      return legacyProviderStateCache.value;
+    }
+
+    const value = collectLegacyProviderState();
+    legacyProviderStateCache = { time: now, value: value };
+    return value;
+  }
+
+  function invalidateLegacyProviderState() {
+    legacyProviderStateCache = null;
+  }
+
   const nativeFetch = typeof window.fetch === 'function' ? window.fetch.bind(window) : null;
 
   function getRequestUrl(input) {
@@ -191,6 +324,48 @@
     } catch (error) {
       return /\/chat\/completions\/?(?:[?#]|$)/i.test(String(url));
     }
+  }
+
+  function isLegacyProviderHostUrl(url) {
+    const host = getUrlHostname(url);
+    return !!host && LEGACY_AI_HOST_RE.test(host);
+  }
+
+  function isWorkerUrl(url) {
+    const host = getUrlHostname(url);
+    return host === WORKER_HOST;
+  }
+
+  function getAiRedirectTarget(url) {
+    if (!url) return null;
+
+    if (isChatCompletionsUrl(url) || isLegacyProviderHostUrl(url) || isWorkerUrl(url)) {
+      return CLOUDFLARE_WORKER_URL;
+    }
+
+    // Старый провайдер мог сохраниться в localStorage (sveiki-ai-cfg или
+    // настройки приложения). В этом случае перенаправляем и его эндпоинты.
+    const state = getLegacyProviderState();
+    if (!state.legacy) return null;
+
+    const host = getUrlHostname(url);
+    if (host) {
+      for (let index = 0; index < state.endpoints.length; index += 1) {
+        if (host === getUrlHostname(state.endpoints[index])) return CLOUDFLARE_WORKER_URL;
+      }
+    }
+
+    let pathname = '';
+    try {
+      pathname = new URL(String(url), window.location.href).pathname;
+    } catch (error) {
+      pathname = String(url);
+    }
+    if (/(chat|completion|responses|messages|inference|generate)/i.test(pathname)) {
+      return CLOUDFLARE_WORKER_URL;
+    }
+
+    return null;
   }
 
   function createRedirectHeaders(input, init) {
@@ -257,21 +432,174 @@
     return next;
   }
 
+  function getFetchSignal(input, init) {
+    if (init && init.signal) return init.signal;
+    if (typeof window.Request === 'function' && input instanceof window.Request) return input.signal;
+    return null;
+  }
+
+  function createTimeoutError() {
+    const message = 'AI не ответил за ' + Math.round(AI_REQUEST_TIMEOUT_MS / 1000) + ' секунд.';
+    try {
+      return new window.DOMException(message, 'TimeoutError');
+    } catch (error) {
+      const fallback = new Error(message);
+      fallback.name = 'TimeoutError';
+      return fallback;
+    }
+  }
+
+  function createTimeoutGuard(externalSignal) {
+    if (typeof window.AbortController !== 'function') return null;
+
+    const controller = new window.AbortController();
+    let timedOut = false;
+    let timer = null;
+
+    function removeExternalListener() {
+      if (externalSignal && typeof externalSignal.removeEventListener === 'function') {
+        try {
+          externalSignal.removeEventListener('abort', onExternalAbort);
+        } catch (error) {
+          // нет действия
+        }
+      }
+    }
+
+    function abort(reason) {
+      try {
+        controller.abort(reason);
+      } catch (error) {
+        try {
+          controller.abort();
+        } catch (secondError) {
+          // нет действия
+        }
+      }
+    }
+
+    function onExternalAbort() {
+      abort(externalSignal && externalSignal.reason);
+    }
+
+    if (externalSignal) {
+      if (externalSignal.aborted) {
+        abort(externalSignal.reason);
+      } else if (typeof externalSignal.addEventListener === 'function') {
+        externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+      }
+    }
+
+    if (!externalSignal || !externalSignal.aborted) {
+      timer = window.setTimeout(function () {
+        timer = null;
+        timedOut = true;
+        abort('timeout');
+        removeExternalListener();
+      }, AI_REQUEST_TIMEOUT_MS);
+    }
+
+    return {
+      signal: controller.signal,
+      isTimedOut: function () { return timedOut; },
+      cleanup: function () {
+        if (timer !== null) {
+          window.clearTimeout(timer);
+          timer = null;
+        }
+        removeExternalListener();
+      }
+    };
+  }
+
+  function attachResponseTimeout(response, guard) {
+    if (!guard || !response) return response;
+
+    function finish() {
+      guard.cleanup();
+    }
+
+    ['text', 'json', 'arrayBuffer', 'blob', 'formData'].forEach(function (method) {
+      const original = response[method];
+      if (typeof original !== 'function') return;
+
+      try {
+        Object.defineProperty(response, method, {
+          configurable: true,
+          value: function () {
+            let result;
+            try {
+              result = original.apply(response, arguments);
+            } catch (error) {
+              finish();
+              if (guard.isTimedOut()) throw createTimeoutError();
+              throw error;
+            }
+
+            if (!result || typeof result.then !== 'function') {
+              finish();
+              return result;
+            }
+
+            return result.then(function (value) {
+              finish();
+              return value;
+            }, function (error) {
+              finish();
+              if (guard.isTimedOut()) throw createTimeoutError();
+              throw error;
+            });
+          }
+        });
+      } catch (error) {
+        // Метод ответа нельзя переопределить — сигнал всё равно прервёт запрос.
+      }
+    });
+
+    return response;
+  }
+
   function installChatFetchRedirect() {
     if (!nativeFetch) return;
     if (window.fetch && window.fetch.__svaiChatFetchRedirect) return;
 
     function redirectedFetch(input, init) {
+      let target = null;
       try {
-        const url = getRequestUrl(input);
-        if (isChatCompletionsUrl(url)) {
-          return nativeFetch(CLOUDFLARE_WORKER_URL, createRedirectInit(input, init));
-        }
+        target = getAiRedirectTarget(getRequestUrl(input));
       } catch (error) {
-        console.warn('[AI] Не удалось перенаправить запрос на воркер:', error && error.message);
+        console.warn('[AI] Не удалось проверить адрес запроса:', error && error.message);
       }
 
-      return nativeFetch(input, init);
+      if (!target) return nativeFetch(input, init);
+
+      const guard = createTimeoutGuard(getFetchSignal(input, init));
+      let requestInit;
+      try {
+        requestInit = createRedirectInit(input, init);
+      } catch (error) {
+        if (guard) guard.cleanup();
+        return Promise.reject(error);
+      }
+      if (guard) requestInit.signal = guard.signal;
+
+      let request;
+      try {
+        request = nativeFetch(target, requestInit);
+      } catch (error) {
+        if (guard) guard.cleanup();
+        if (guard && guard.isTimedOut()) return Promise.reject(createTimeoutError());
+        return Promise.reject(error);
+      }
+
+      return request.then(function (response) {
+        if (!guard) return response;
+        return attachResponseTimeout(response, guard);
+      }, function (error) {
+        if (guard) guard.cleanup();
+        if (guard && guard.isTimedOut()) throw createTimeoutError();
+        throw error;
+      });
     }
 
     redirectedFetch.__svaiChatFetchRedirect = true;
@@ -466,7 +794,10 @@
       const settings = getSettings(opts);
       const provider = settings.providerConfig;
 
-      if (provider.requiresKey && !settings.apiKey) {
+      // Запросы к groq.com/azure.com (и другим старым эндпоинтам) всё равно
+      // уходят на бесплатный воркер, поэтому API-ключ для них не требуется.
+      const redirectTarget = getAiRedirectTarget(provider.url);
+      if (provider.requiresKey && !settings.apiKey && !redirectTarget) {
         throw new AIRequestError(
           'Для ' + provider.label + ' нужен API-ключ. Для Cloudflare Workers AI ключ можно оставить пустым.',
           { provider: provider.id }
@@ -507,6 +838,12 @@
           signal: opts.signal
         });
       } catch (networkError) {
+        if (networkError && networkError.name === 'TimeoutError') {
+          throw new AIRequestError(
+            'AI не ответил за ' + Math.round(AI_REQUEST_TIMEOUT_MS / 1000) + ' секунд. Попробуйте ещё раз.',
+            { provider: provider.id }
+          );
+        }
         if (networkError && networkError.name === 'AbortError') {
           throw new AIRequestError('Запрос к AI отменён.', { provider: provider.id });
         }
@@ -600,6 +937,99 @@
     (document.head || document.documentElement).appendChild(style);
   }
 
+  function replaceLegacyAiLabelText(text) {
+    return String(text == null ? '' : text)
+      .replace(/Groq Free API · llama-3\.3-70b-versatile/gi, AI_LABEL_TEXT)
+      .replace(/GROQ\s+FREE\s+API/gi, AI_LABEL_TEXT);
+  }
+
+  function isLabelEditableTextNode(node) {
+    const parent = node && node.parentElement;
+    if (!parent) return false;
+    return !/^(SCRIPT|STYLE|NOSCRIPT|TEXTAREA|CODE|PRE)$/i.test(parent.tagName || '');
+  }
+
+  function replaceLabelAttributes(element) {
+    if (!element || typeof element.getAttribute !== 'function') return;
+
+    ['title', 'placeholder', 'aria-label'].forEach(function (name) {
+      const value = element.getAttribute(name);
+      if (!value) return;
+      const next = replaceLegacyAiLabelText(value);
+      if (next !== value) element.setAttribute(name, next);
+    });
+  }
+
+  function replaceLegacyAiLabels(root) {
+    if (!root) return;
+
+    if (root.nodeType === 3) {
+      if (!isLabelEditableTextNode(root)) return;
+      const next = replaceLegacyAiLabelText(root.nodeValue);
+      if (next !== root.nodeValue) root.nodeValue = next;
+      return;
+    }
+
+    if (root.nodeType !== 1 && root.nodeType !== 9 && root.nodeType !== 11) return;
+
+    if (typeof document.createTreeWalker === 'function') {
+      // NodeFilter.SHOW_TEXT === 4
+      const walker = document.createTreeWalker(root, 4, null);
+      let node = walker.nextNode();
+      while (node) {
+        if (isLabelEditableTextNode(node)) {
+          const next = replaceLegacyAiLabelText(node.nodeValue);
+          if (next !== node.nodeValue) node.nodeValue = next;
+        }
+        node = walker.nextNode();
+      }
+    }
+
+    if (root.nodeType === 1) replaceLabelAttributes(root);
+
+    if (typeof root.querySelectorAll === 'function') {
+      const elements = root.querySelectorAll('[title], [placeholder], [aria-label]');
+      for (let index = 0; index < elements.length; index += 1) {
+        replaceLabelAttributes(elements[index]);
+      }
+    }
+  }
+
+  let legacyLabelObserver = null;
+
+  function installLegacyAiLabelReplacement() {
+    replaceLegacyAiLabels(document.body || document.documentElement);
+    if (legacyLabelObserver || typeof MutationObserver !== 'function' || !document.body) return;
+
+    legacyLabelObserver = new MutationObserver(function (mutations) {
+      for (let index = 0; index < mutations.length; index += 1) {
+        const mutation = mutations[index];
+
+        if (mutation.type === 'characterData') {
+          replaceLegacyAiLabels(mutation.target);
+        } else if (mutation.type === 'childList') {
+          for (let childIndex = 0; childIndex < mutation.addedNodes.length; childIndex += 1) {
+            replaceLegacyAiLabels(mutation.addedNodes[childIndex]);
+          }
+        } else if (mutation.type === 'attributes' && mutation.target) {
+          const value = mutation.target.getAttribute(mutation.attributeName);
+          if (value) {
+            const next = replaceLegacyAiLabelText(value);
+            if (next !== value) mutation.target.setAttribute(mutation.attributeName, next);
+          }
+        }
+      }
+    });
+
+    legacyLabelObserver.observe(document.body, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: ['title', 'placeholder', 'aria-label']
+    });
+  }
+
   function isAiChatRoute() {
     const hash = String(window.location.hash || '');
     return hash === AI_CHAT_ROUTE ||
@@ -667,7 +1097,7 @@
       if (value === 'groq' || value === 'github' || value === 'cloudflare') return true;
 
       const optionText = String(options[index].textContent || '');
-      if (/groq|github models|cloudflare workers ai/i.test(optionText)) return true;
+      if (/groq|github models|cloudflare workers ai|cloudflare ai/i.test(optionText)) return true;
     }
 
     return /провайдер|provider/i.test(getSelectHintText(select));
@@ -936,7 +1366,12 @@
       ensureCloudflareOption(select);
 
       const stored = readStoredSettings();
-      select.value = stored && PROVIDERS[stored.provider] ? stored.provider : DEFAULT_PROVIDER;
+      let initialProvider = stored && PROVIDERS[stored.provider] ? stored.provider : DEFAULT_PROVIDER;
+      if (stored && isLegacyProviderId(initialProvider)) {
+        initialProvider = DEFAULT_PROVIDER;
+        saveSettings({ provider: DEFAULT_PROVIDER });
+      }
+      select.value = initialProvider;
 
       if (keyInput && stored && stored.apiKey && !keyInput.value) {
         keyInput.value = stored.apiKey;
@@ -987,11 +1422,15 @@
 
   window.addEventListener('hashchange', startAiRouteSetup);
   window.addEventListener('popstate', startAiRouteSetup);
+  window.addEventListener('storage', function () {
+    invalidateLegacyProviderState();
+  });
   window.addEventListener('pageshow', function (event) {
     if (event && event.persisted) startAiRouteSetup();
   });
 
   function init() {
+    installLegacyAiLabelReplacement();
     initSettingsUi();
     startAiRouteSetup();
   }
