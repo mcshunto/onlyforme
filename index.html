@@ -45,6 +45,22 @@
               <span>Звуковые эффекты</span>
               <button class="icon-btn" id="sfxToggle" type="button" aria-label="Переключить звуковые эффекты" title="Звуковые эффекты"></button>
             </div>
+            <div class="settings-ai">
+              <div class="settings-title">ИИ-Собеседник</div>
+              <label class="settings-field" for="aiProviderSelect">
+                <span>Провайдер</span>
+                <select id="aiProviderSelect" class="settings-select">
+                  <option value="groq">Groq Free API · llama-3.3-70b-versatile</option>
+                  <option value="github">GitHub Models · gpt-4o-mini</option>
+                </select>
+              </label>
+              <label class="settings-field" for="aiApiKeyInput">
+                <span>Личный API-ключ</span>
+                <input id="aiApiKeyInput" class="settings-input" type="password" placeholder="Вставь личный API-ключ" autocomplete="off" spellcheck="false" autocapitalize="off">
+              </label>
+              <button class="settings-row" id="aiSettingsSave" type="button">Сохранить настройки ИИ</button>
+              <p class="settings-hint">Ключ хранится только в этом браузере и Telegram CloudStorage.</p>
+            </div>
             <button class="settings-row" id="backupSave" type="button" title="Скачать прогресс в sveiki-backup.json">⬇ Сохранить прогресс</button>
             <button class="settings-row" id="backupLoad" type="button" title="Загрузить прогресс из sveiki-backup.json">⬆ Загрузить прогресс</button>
             <input type="file" id="backupFile" accept=".json,application/json" hidden>
@@ -70,5 +86,7 @@
   <script src="app.js"></script>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script>window.Telegram?.WebApp?.ready(); window.Telegram?.WebApp?.expand();</script>
+  <script src="cloud_sync.js"></script>
+  <script src="ai_chat.js"></script>
 </body>
 </html>

@@ -95,7 +95,19 @@
       ticket: '<path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2z"/><path d="M13 5v2"/><path d="M13 17v2"/><path d="M13 11v2"/>',
       plusCircle: '<circle cx="12" cy="12" r="9"/><path d="M12 8v8"/><path d="M8 12h8"/>',
       close: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
-      hint: '<path d="M9 18h6"/><path d="M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.3h6c0-1 .4-1.8 1-2.3A7 7 0 0 0 12 2z"/>'
+      hint: '<path d="M9 18h6"/><path d="M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.3h6c0-1 .4-1.8 1-2.3A7 7 0 0 0 12 2z"/>',
+      headphones: '<path d="M4 14v-2a8 8 0 0 1 16 0v2"/><path d="M4 14h3v6H5a1 1 0 0 1-1-1z"/><path d="M20 14h-3v6h2a1 1 0 0 0 1-1z"/>',
+      sparkles: '<path d="m12 3 1.6 4.8L18 9.5l-4.4 1.7L12 16l-1.6-4.8L6 9.5l4.4-1.7z"/><path d="m19 15 .8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/><path d="m5 3 .6 1.7L7.3 5.3l-1.7.6L5 7.6l-.6-1.7L2.7 5.3l1.7-.6z"/>',
+      heart: '<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8l1.1 1.1L12 21l7.7-7.5 1.1-1.1a5.5 5.5 0 0 0 0-7.8z"/>',
+      coffee: '<path d="M17 8h1a4 4 0 0 1 0 8h-1"/><path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4z"/><path d="M6 2v2"/><path d="M10 2v2"/><path d="M14 2v2"/>',
+      cart: '<circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/><path d="M2 3h3l2.4 11.2a2 2 0 0 0 2 1.6h8.7a2 2 0 0 0 2-1.6L21 7H6"/>',
+      bus: '<rect x="4" y="3" width="16" height="14" rx="2"/><path d="M4 11h16"/><circle cx="8" cy="17" r="2"/><circle cx="16" cy="17" r="2"/><path d="M8 21h8"/>',
+      user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+      help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 4 2c-.9.6-1.5 1.1-1.5 2"/><path d="M12 17h.01"/>',
+      arrowRight: '<path d="M5 12h14"/><path d="m13 6 6 6-6 6"/>',
+      eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/>',
+      shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/>',
+      check: '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>'
     };
     return '<svg class="ui-icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (paths[name] || '') + '</svg>';
   }
@@ -294,6 +306,7 @@
           lv: item.lv,
           ru: item.ru,
           transcription: item.transcription || '',
+          hint: item.hint || '',
           kind: 'word',
           lessonId: lesson.id,
           lessonTitle: lesson.title,
@@ -308,6 +321,7 @@
           lv: item.lv,
           ru: item.ru,
           transcription: item.transcription || '',
+          hint: item.hint || '',
           kind: 'phrase',
           lessonId: lesson.id,
           lessonTitle: lesson.title,
@@ -979,13 +993,26 @@
     return previous[right.length];
   }
 
-  function minorTypoDistance(a, b, distance) {
-    if (distance < 1 || distance > 2) return false;
-    const maxLength = Math.max(a.length, b.length);
-    if (maxLength < 4) return false;
-    // Две замены в коротком слове — уже другое слово, а не опечатка.
-    if (maxLength <= 4 && distance > 1) return false;
-    return distance / maxLength <= 0.4;
+  // Допуск опечаток зависит от длины ответа. Сами опечатки не засчитываются:
+  // checkTyped помечает их close, чтобы интерфейс попросил исправить букву.
+  function typoDistanceLimit(answer) {
+    const text = String(answer || '').replace(/\s+/g, ' ').trim();
+    if (!text) return 0;
+    const words = text.split(' ').filter(Boolean);
+    // Короткие слова до 5 букв — только точное совпадение (кроме диакритики).
+    if (words.length <= 1) return text.length <= 5 ? 0 : 1;
+    // В длинных фразах от 10 символов допускаем две близкие опечатки.
+    return text.length >= 10 ? 2 : 1;
+  }
+
+  function closeTypoNoticeHtml(note) {
+    return '<div class="feedback helped" role="status" style="margin-bottom:12px">' +
+      '<div class="feedback-icon">!</div>' +
+      '<div class="feedback-body">' +
+        '<div class="feedback-title">Почти верно — поправь букву</div>' +
+        '<div class="muted small">' + esc(note || 'Проверь написание и попробуй ещё раз.') + '</div>' +
+      '</div>' +
+    '</div>';
   }
 
   function checkTyped(input, answer, options) {
@@ -1021,14 +1048,15 @@
     if (canonicalA && canonicalB && canonicalA === canonicalB) {
       return { correct: true, exact: false, synonym: true, variant: false, typo: false, approx: false };
     }
+    const limit = typoDistanceLimit(b);
     const directDistance = levenshteinDistance(a, b);
-    if (minorTypoDistance(a, b, directDistance)) {
-      return { correct: true, exact: false, synonym: false, variant: false, typo: true, approx: true, distance: directDistance };
+    if (limit > 0 && directDistance >= 1 && directDistance <= limit) {
+      return { correct: false, exact: false, synonym: false, variant: false, typo: true, approx: true, close: true, distance: directDistance };
     }
     // Синоним с одной-двумя опечатками: сравниваем уже канонические формы.
     const canonicalDistance = levenshteinDistance(canonicalA, canonicalB);
-    if (canonicalA && canonicalB && minorTypoDistance(canonicalA, canonicalB, canonicalDistance)) {
-      return { correct: true, exact: false, synonym: false, variant: false, typo: true, approx: true, distance: canonicalDistance };
+    if (canonicalA && canonicalB && limit > 0 && canonicalDistance >= 1 && canonicalDistance <= limit) {
+      return { correct: false, exact: false, synonym: false, variant: false, typo: true, approx: true, close: true, distance: canonicalDistance };
     }
     return Object.assign({}, miss, { distance: directDistance });
   }
@@ -1255,7 +1283,9 @@
     const found = localAudioHash(value);
     if (!found) return false;
     const audio = new Audio();
-    const rate = isFinite(speed) && speed > 0 && speed < 0.85 ? 0.7 : 1.0;
+    // Темп из миссий (0.75x / 0.85x / 1.05x) должен доходить до MP3,
+    // а не схлопываться в 0.7x / 1.0x. Допускаем разумный диапазон.
+    const rate = isFinite(speed) && speed > 0 ? Math.max(0.5, Math.min(1.5, speed)) : 1.0;
     localAudio = audio;
     let failed = false;
 
@@ -1333,7 +1363,7 @@
       chunks: chunks,
       index: 0,
       token: token,
-      rate: isFinite(speed) && speed > 0 && speed < 0.85 ? 0.7 : 1
+      rate: isFinite(speed) && speed > 0 ? Math.max(0.5, Math.min(1.5, speed)) : 1
     };
     fallbackPlayback = playback;
 
@@ -1341,6 +1371,7 @@
       try {
         audio.playbackRate = playback.rate;
         audio.defaultPlaybackRate = playback.rate;
+        if ('preservesPitch' in audio) audio.preservesPitch = true;
       } catch (e) { /* некоторые WebView не умеют менять скорость */ }
     }
 
@@ -1513,6 +1544,7 @@
       xp: 0,
       streak: 0,
       lastStudyDate: null,
+      userName: '',      // имя пользователя для обращения в аудио-миссиях
       daily: { date: dateStr(), xp: 0, newLessons: 0 },
       completed: {},   // lessonId -> { score, total, best, date }
       lessonHistory: [], // [{ lessonId, date }] — даты прохождения уроков
@@ -1522,7 +1554,7 @@
         typedAttempts: 0, typedNoHintCorrect: 0,
         weeklyTests: 0, weeklyCorrect: 0, weeklyTotal: 0, weeklySkipped: 0
       },
-      settings: { autoSpeak: true, soundFx: true, theme: 'light', hardcore: false },
+      settings: { autoSpeak: true, soundFx: true, theme: 'light', hardcore: false, aiProvider: 'groq', aiApiKey: '' },
       bonuses: { freezes: 0, hintTokens: 0, extraLessonDate: null },
       favorites: {},   // entryId -> true — избранные слова и фразы
       customEntries: {}, // слова, добавленные из фраз и не найденные в словаре
@@ -1549,8 +1581,10 @@
       typedAttempts: 0, typedNoHintCorrect: 0,
       weeklyTests: 0, weeklyCorrect: 0, weeklyTotal: 0, weeklySkipped: 0
     }, s.stats || {});
-    s.settings = Object.assign({ autoSpeak: true, soundFx: true, theme: 'light', hardcore: false }, s.settings || {});
+    s.settings = Object.assign({ autoSpeak: true, soundFx: true, theme: 'light', hardcore: false, aiProvider: 'groq', aiApiKey: '' }, s.settings || {});
     s.settings.theme = normalizeTheme(s.settings.theme);
+    s.settings.aiProvider = normalizeAiProvider(s.settings.aiProvider);
+    s.settings.aiApiKey = sanitizeAiKey(s.settings.aiApiKey);
     s.bonuses = Object.assign({ freezes: 0, hintTokens: 0, extraLessonDate: null }, s.bonuses && typeof s.bonuses === 'object' ? s.bonuses : {});
     s.bonuses.freezes = Math.max(0, Math.floor(Number(s.bonuses.freezes) || 0));
     s.bonuses.hintTokens = Math.max(0, Math.floor(Number(s.bonuses.hintTokens) || 0));
@@ -1571,6 +1605,7 @@
     s.srs = s.srs && typeof s.srs === 'object' ? s.srs : {};
     s.favorites = s.favorites && typeof s.favorites === 'object' && !Array.isArray(s.favorites) ? s.favorites : {};
     s.customEntries = s.customEntries && typeof s.customEntries === 'object' && !Array.isArray(s.customEntries) ? s.customEntries : {};
+    s.userName = normalizeUserName(s.userName);
     s.mistakeCounts = s.mistakeCounts && typeof s.mistakeCounts === 'object' && !Array.isArray(s.mistakeCounts)
       ? s.mistakeCounts
       : {};
@@ -1731,6 +1766,7 @@
     Object.keys(state).forEach(function (k) { delete state[k]; });
     Object.assign(state, next);
     applyTheme(state.settings.theme);
+    syncAiSettingsInputs();
     renderRoute();
     if (message) toast(message);
   }
@@ -1751,7 +1787,11 @@
   function downloadBackup() {
     saveState();
     try {
-      const blob = new Blob([JSON.stringify(state)], { type: 'application/json' });
+      // Личный API-ключ не попадает в скачиваемый файл: он хранится только
+      // в localStorage и Telegram CloudStorage.
+      const backup = JSON.parse(JSON.stringify(state));
+      if (backup.settings) delete backup.settings.aiApiKey;
+      const blob = new Blob([JSON.stringify(backup)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -1773,6 +1813,16 @@
         toast('Файл не похож на бэкап прогресса');
         return;
       }
+      // Настройки ИИ не импортируем из файла: ключ должен оставаться
+      // локальным или приходить через Telegram CloudStorage.
+      parsed.settings = Object.assign(
+        {},
+        parsed.settings && typeof parsed.settings === 'object' ? parsed.settings : {},
+        {
+          aiProvider: normalizeAiProvider(state.settings && state.settings.aiProvider),
+          aiApiKey: sanitizeAiKey(state.settings && state.settings.aiApiKey)
+        }
+      );
       applyProgressObject(parsed, '');
       saveState();
       toast(tgCloud() ? 'Прогресс загружен и отправлен в Telegram' : 'Прогресс загружен');
@@ -2797,6 +2847,8 @@
     if (!app) return;
     lessonSession = null;
     reviewSession = null;
+    missionSession = null;
+    aiChatSession = null;
     if (hash !== '#/weekly-test') weeklySession = null;
     xpShopOpen = false;
     signsSession = null;
@@ -2832,6 +2884,11 @@
       startSigns();
     } else if (hash === '#/blitz') {
       startBlitz();
+    } else if (hash === '#/missions') {
+      missionLevelChoice = null;
+      renderMissionsHome();
+    } else if (hash === '#/ai-chat') {
+      renderAiChatHome();
     } else {
       location.hash = '#/home';
     }
@@ -2845,7 +2902,7 @@
     const reset = document.getElementById('resetBtn');
     if (reset) {
       reset.addEventListener('click', function () {
-        if (!window.confirm('Сбросить весь прогресс: XP, уроки, повторения и статистику? Избранные слова и фразы, тема и режим хардкора сохранятся.')) return;
+        if (!window.confirm('Сбросить весь прогресс: XP, уроки, повторения и статистику? Избранные слова и фразы, тема, режим хардкора и настройки ИИ сохранятся.')) return;
         const keptFavorites = state.favorites && typeof state.favorites === 'object' && !Array.isArray(state.favorites)
           ? state.favorites
           : {};
@@ -2854,6 +2911,8 @@
           : {};
         const keptTheme = normalizeTheme(state.settings && state.settings.theme);
         const keptHardcore = !!(state.settings && state.settings.hardcore);
+        const keptAiProvider = normalizeAiProvider(state.settings && state.settings.aiProvider);
+        const keptAiKey = sanitizeAiKey(state.settings && state.settings.aiApiKey);
         try { localStorage.removeItem(STORAGE_KEY); } catch (e) { /* ignore */ }
         const base = defaultState();
         Object.keys(state).forEach(function (k) { delete state[k]; });
@@ -2862,6 +2921,8 @@
         state.customEntries = keptCustomEntries;
         state.settings.theme = keptTheme;
         state.settings.hardcore = keptHardcore;
+        state.settings.aiProvider = keptAiProvider;
+        state.settings.aiApiKey = keptAiKey;
         saveState();
         applyTheme(keptTheme);
         renderRoute();
@@ -2943,6 +3004,55 @@
       '</div>' +
       '<p class="real-level-note">Уровень подтверждают только два фактора: результат недельного теста (' + info.examPct + '%) и уроки, пройденные без подсказок (' + info.lessonPct + '%). XP на уровень не влияет — его можно тратить на бонусы.</p>' +
       '<div class="real-level-stats">' + statsHtml + '</div>' +
+    '</section>';
+  }
+
+  function missionLaunchCardHtml() {
+    const level = computeRealLevel().level;
+    const meta = MISSION_LEVEL_META[level] || MISSION_LEVEL_META.A0;
+    return '<section class="mission-launch" aria-label="Аудио-миссии: живые диалоги">' +
+      '<div class="mission-launch-copy">' +
+        '<div class="mission-launch-kicker">' +
+          '<span class="mission-launch-kicker-icon">' + uiIcon('headphones') + '</span>' +
+          'Аудио-тренажёр · 6 миссий' +
+        '</div>' +
+        '<h2>Аудио-миссии: живые диалоги</h2>' +
+        '<p>Слушай собеседника, отвечай по-латышски на клавиатуре и открывай текст только после ответа. Бабушка, кафе, магазин, транспорт, знакомство и аптека.</p>' +
+        '<div class="mission-launch-level">' +
+          '<span class="mission-launch-level-dot" aria-hidden="true"></span>' +
+          '<span>Адаптировано под твой уровень: <b>' + esc(level) + '</b></span>' +
+          '<span class="mission-launch-level-meta">' + esc(meta.short) + '</span>' +
+        '</div>' +
+      '</div>' +
+      '<div class="mission-launch-side">' +
+        '<span class="mission-launch-icon" aria-hidden="true">' + uiIcon('headphones') + '</span>' +
+        '<a class="btn btn-light btn-small mission-launch-btn" href="#/missions">Открыть миссии ' + uiIcon('arrowRight') + '</a>' +
+      '</div>' +
+    '</section>';
+  }
+
+  function aiChatLaunchCardHtml() {
+    const level = computeRealLevel().level;
+    const provider = aiProviderConfig(state.settings && state.settings.aiProvider);
+    const hasKey = !!sanitizeAiKey(state.settings && state.settings.aiApiKey);
+    return '<section class="mission-launch ai-launch" aria-label="ИИ-Собеседник: свободный диалог">' +
+      '<div class="mission-launch-copy">' +
+        '<div class="mission-launch-kicker">' +
+          '<span class="mission-launch-kicker-icon">' + uiIcon('sparkles') + '</span>' +
+          'ИИ-тренажёр · бесплатный API' +
+        '</div>' +
+        '<h2>ИИ-Собеседник: свободный диалог</h2>' +
+        '<p>Выбери тему и говори по-латышски с ИИ. Он подстроится под твой уровень, озвучит реплики, а в конце разберёт ошибки и соберёт слова для повторения.</p>' +
+        '<div class="mission-launch-level">' +
+          '<span class="mission-launch-level-dot" aria-hidden="true"></span>' +
+          '<span>Твой уровень: <b>' + esc(level) + '</b></span>' +
+          '<span class="mission-launch-level-meta">' + esc(provider.title) + ' · ' + esc(provider.model) + ' · ' + (hasKey ? 'ключ сохранён' : 'нужен API-ключ') + '</span>' +
+        '</div>' +
+      '</div>' +
+      '<div class="mission-launch-side">' +
+        '<span class="mission-launch-icon" aria-hidden="true">' + uiIcon('sparkles') + '</span>' +
+        '<a class="btn btn-light btn-small mission-launch-btn" href="#/ai-chat">Открыть чат ' + uiIcon('arrowRight') + '</a>' +
+      '</div>' +
     '</section>';
   }
 
@@ -3142,6 +3252,8 @@
           (next && due ? '<a class="btn btn-ghost-light" href="#/review">Повторить (' + due + ')</a>' : '') +
         '</div>' +
       '</section>' +
+      missionLaunchCardHtml() +
+      aiChatLaunchCardHtml() +
       dailyLoadCardHtml() +
       '<section class="stat-grid">' +
         '<div class="stat-card stat-card-xp">' +
@@ -4050,12 +4162,87 @@
     return shuffle(indexes).slice(0, Math.min(3, indexes.length));
   }
 
-  function makeHintExercise(entry, pool) {
+  const LATVIAN_PREPOSITIONS = ['aiz', 'ap', 'ar', 'bez', 'caur', 'gar', 'no', 'pa', 'par', 'pie', 'pēc', 'pirms', 'pret', 'starp', 'uz', 'virs', 'zem'];
+  const LATVIAN_CONJUNCTIONS = ['un', 'vai', 'bet', 'ka', 'jo', 'ja', 'lai', 'kaut', 'tomēr'];
+  const LATVIAN_PRONOUNS = ['es', 'tu', 'viņš', 'viņa', 'mēs', 'jūs', 'viņi', 'viņas', 'mans', 'tavs', 'mūsu', 'jūsu', 'šis', 'tas'];
+
+  // Контекстная фраза урока с пропуском вместо искомого слова.
+  function contextPhraseWithBlank(phrase, targetWord) {
+    const target = normalizeText(targetWord);
+    if (!target) return '';
+    const parts = String(phrase || '').split(/(\s+)/);
+    for (let i = 0; i < parts.length; i++) {
+      if (!parts[i].trim()) continue;
+      const match = parts[i].match(/^([^A-Za-zāčēģīķļņšūž]*)([A-Za-zāčēģīķļņšūž]+)([^A-Za-zāčēģīķļņšūž]*)$/);
+      if (match && normalizeText(match[2]) === target) {
+        parts[i] = match[1] + '___' + match[3];
+        return parts.join('');
+      }
+    }
+    return '';
+  }
+
+  function findHintContext(entry, scaffoldPhrases) {
+    if (!entry || phraseWordTokens(entry.lv).length !== 1) return '';
+    const list = Array.isArray(scaffoldPhrases) ? scaffoldPhrases : [];
+    for (let i = 0; i < list.length; i++) {
+      const phrase = list[i] && list[i].lv ? String(list[i].lv).trim() : '';
+      if (!phrase) continue;
+      if (normalizeText(phrase) === normalizeText(entry.lv)) continue;
+      const blanked = contextPhraseWithBlank(phrase, entry.lv);
+      if (blanked) return blanked;
+    }
+    return '';
+  }
+
+  function latvianGrammarHint(entry) {
+    const lv = String(entry && entry.lv || '').trim();
+    const tokens = phraseWordTokens(lv);
+    const letters = Array.from(lv.replace(/[^A-Za-zāčēģīķļņšūž]/g, ''));
+    const totalLetters = letters.length;
+    if (!tokens.length || !totalLetters) return '';
+    const lastTwo = letters.slice(-2).join('');
+    if (tokens.length > 1) {
+      const firstWord = Array.from(tokens[0].replace(/[^A-Za-zāčēģīķļņšūž]/g, ''));
+      const lastWord = Array.from(tokens[tokens.length - 1].replace(/[^A-Za-zāčēģīķļņšūž]/g, ''));
+      return 'Фраза из ' + tokens.length + ' слов. ' +
+        'Первое слово начинается с «' + (firstWord[0] || '').toUpperCase() + '» (' + firstWord.length + ' ' +
+        pluralRu(firstWord.length, ['буква', 'буквы', 'букв']) + '), последнее оканчивается на «-' +
+        lastWord.slice(-2).join('') + '». Всего букв: ' + totalLetters + '.';
+    }
+    const plain = stripDiacritics(normalizeText(lv));
+    let part = 'слово';
+    let gender = '';
+    if (/(ties|t)$/.test(plain)) part = 'глагол';
+    else if (LATVIAN_PREPOSITIONS.indexOf(plain) !== -1) part = 'предлог';
+    else if (LATVIAN_CONJUNCTIONS.indexOf(plain) !== -1) part = 'союз';
+    else if (LATVIAN_PRONOUNS.indexOf(plain) !== -1) part = 'местоимение';
+    else if (/(a|ā|e|ē)$/.test(plain)) { part = 'существительное'; gender = 'женский род'; }
+    else if (/(s|š)$/.test(plain)) { part = 'существительное'; gender = 'мужской род'; }
+    else if (/(i|u|o)$/.test(plain)) part = 'наречие или неизменяемое слово';
+    const customHint = String(entry && entry.hint || '').replace(/[.\s]+$/, '').trim();
+    let hint = customHint
+      ? customHint + '. '
+      : 'Похоже на ' + part + (gender ? ' (' + gender + ')' : '') + '. ';
+    hint += 'Начинается с «' + (letters[0] || '').toUpperCase() + '», букв: ' + totalLetters + '.';
+    // Для слов из 2–3 букв окончание совпадает почти со всем словом,
+    // поэтому его не показываем, чтобы не превращать подсказку в спойлер.
+    if (totalLetters >= 4) hint += ' Окончание: «-' + lastTwo + '».';
+    return hint;
+  }
+
+  function hintExerciseSoftHint(entry, scaffoldPhrases) {
+    const context = findHintContext(entry, scaffoldPhrases);
+    if (context) return 'Контекстная фраза: «' + context + '»';
+    return latvianGrammarHint(entry);
+  }
+
+  function makeHintExercise(entry, pool, scaffoldPhrases) {
     const ex = makeMC(entry, 'ru-lv', pool);
     ex.type = 'hint';
     ex.stage = 2;
     ex.prompt = entry.ru;
-    ex.softHint = 'Произношение: [' + toRussianTranscription(entry.lv) + ']';
+    ex.softHint = hintExerciseSoftHint(entry, scaffoldPhrases);
     return ex;
   }
 
@@ -4188,7 +4375,7 @@
     // Этап 2. Сборка фразы и подстановка: выбор варианта с мягкой
     // русской подсказкой, сборка фразы из слов и заполнение пропуска.
     words.concat(phrases).forEach(function (entry) {
-      stagePools[2].push(makeHintExercise(entry, lesson.entries));
+      stagePools[2].push(makeHintExercise(entry, lesson.entries, scaffoldPhrases));
     });
     scaffoldPhrases.forEach(function (entry) {
       const build = makeBuildExercise(entry);
@@ -4250,6 +4437,7 @@
       autoSayText: null,
       requeued: 0,
       helpUsed: false,
+      closeHint: '',
       saved: false,
       combo: 0,
       comboFlash: 0,
@@ -4266,6 +4454,7 @@
     if (!s) return;
     s.feedback = null;
     s.typed = '';
+    s.closeHint = '';
     s.match = null;
     s.build = null;
     s.dialogue = null;
@@ -4403,7 +4592,7 @@
           '<p class="exercise-instruction">' + instruction + '</p>' +
           '<div class="exercise-prompt">' +
             (dir === 'lv-ru'
-              ? '<div class="prompt-lv"><span class="lv-text">' + lvPhraseHtml(prompt, { lessonId: s.lessonId || '' }) + '</span> <button class="speak-btn" type="button" data-speak="' + esc(prompt) + '" aria-label="Прослушать">🔊</button></div>'
+              ? '<div class="prompt-lv"><span class="lv-text">' + (fb ? lvPhraseHtml(prompt, { lessonId: s.lessonId || '' }) : highlightLv(prompt)) + '</span> <button class="speak-btn" type="button" data-speak="' + esc(prompt) + '" aria-label="Прослушать">🔊</button></div>'
               : '<div class="prompt-ru">' + esc(prompt) + '</div>') +
           '</div>' +
           '<div class="options">' + optionsHtml + '</div>' +
@@ -4504,8 +4693,9 @@
       return '<div class="exercise-card card">' +
           '<p class="exercise-instruction">' + (listen ? '🎧 Аудирование · напиши по-латышски' : 'Переведи на латышский') + '</p>' +
           listenPromptHtml +
+          (!fb && s.closeHint ? closeTypoNoticeHtml(s.closeHint) : '') +
           '<form id="typeForm" class="type-form" autocomplete="off">' +
-            '<input id="typeInput" class="type-input" type="text" placeholder="Напиши по-латышски…" spellcheck="false" autocapitalize="off" autocomplete="off" ' + (fb ? 'disabled' : '') + ' value="' + (fb ? esc(s.typed || '') : '') + '">' +
+            '<input id="typeInput" class="type-input" type="text" placeholder="Напиши по-латышски…" spellcheck="false" autocapitalize="off" autocomplete="off" ' + (fb ? 'disabled' : '') + ' value="' + esc(s.typed || '') + '">' +
             '<div class="letters" aria-label="Латышская клавиатура">' + letterButtonsHtml('typeInput', !!fb) + '</div>' +
             (fb ? '' :
               '<div class="type-actions">' +
@@ -4582,6 +4772,7 @@
       mistakes: 0,
       stepMistakes: 0,
       flash: '',
+      closeFlash: '',
       typed: '',
       hint: false,
       hintUsed: false,
@@ -4778,6 +4969,7 @@
         '<p class="exercise-instruction">Диалог · живой разговор</p>' +
         (ex.context ? '<div class="dialogue-context">' + esc(ex.context) + '</div>' : '') +
         '<div class="chat-thread">' + historyHtml + '</div>' +
+        (d.closeFlash ? closeTypoNoticeHtml(d.closeFlash) : '') +
         (d.flash ? '<p class="match-error" role="alert">' + esc(d.flash) + '</p>' : '') +
         taskHtml +
       '</div>' +
@@ -4798,6 +4990,7 @@
     d.history.push({ speaker: 'user', lv: answerText });
     d.stepIndex += 1;
     d.flash = '';
+    d.closeFlash = '';
     d.typed = '';
     d.hint = false;
     d.showAnswer = false;
@@ -4839,6 +5032,13 @@
     const step = ex.steps[d.stepIndex];
     if (!step || step.speaker !== 'user') return;
     const result = checkTyped(rawValue, step.answer);
+    if (result.close) {
+      d.typed = rawValue;
+      d.closeFlash = 'Проверь написание и попробуй ещё раз.';
+      renderLessonSession();
+      return;
+    }
+    d.closeFlash = '';
     recordTypedAttempt(result.correct, !!d.helpUsed);
     saveState();
     if (!result.correct) {
@@ -5059,6 +5259,12 @@
           if (!typed.trim()) { toast('Сначала введи перевод'); return; }
           s.typed = typed;
           const result = checkTyped(typed, ex.answer);
+          if (result.close) {
+            s.closeHint = 'Проверь написание и попробуй ещё раз.';
+            renderLessonSession();
+            return;
+          }
+          s.closeHint = '';
           s.feedback = {
             isCorrect: result.correct,
             approx: result.approx,
@@ -5083,6 +5289,7 @@
         show.addEventListener('click', function () {
           s.helpUsed = true;
           s.typed = input ? input.value : '';
+          s.closeHint = '';
           s.feedback = { isCorrect: false, approx: false, pickedIndex: null };
           recordTypedAttempt(false, false);
           recordAnswer(false, ex);
@@ -5099,6 +5306,7 @@
           }
           s.helpUsed = true;
           s.typed = input ? input.value : '';
+          s.closeHint = '';
           s.feedback = {
             isCorrect: true,
             helped: false,
@@ -5505,6 +5713,7 @@
       review: [],
       feedback: null,
       typed: '',
+      closeHint: '',
       phase: 'exercise',
       progressShown: 0,
       saved: false,
@@ -5596,8 +5805,9 @@
     if (ex.type === 'type') {
       const prompt = ex.prompt != null ? ex.prompt : (entry.ru || '');
       body = '<div class="exercise-prompt"><div class="prompt-ru">' + esc(prompt) + '</div></div>' +
+        (!fb && s.closeHint ? closeTypoNoticeHtml(s.closeHint) : '') +
         '<form id="weeklyForm" class="type-form" autocomplete="off">' +
-          '<input id="weeklyInput" class="type-input" type="text" placeholder="Напиши по-латышски…" spellcheck="false" autocapitalize="off" autocomplete="off" ' + (fb ? 'disabled' : '') + ' value="' + (fb ? esc(s.typed || '') : '') + '">' +
+          '<input id="weeklyInput" class="type-input" type="text" placeholder="Напиши по-латышски…" spellcheck="false" autocapitalize="off" autocomplete="off" ' + (fb ? 'disabled' : '') + ' value="' + esc(s.typed || '') + '">' +
           '<div class="letters" aria-label="Латышская клавиатура">' + letterButtonsHtml('weeklyInput', !!fb) + '</div>' +
           (fb ? '' :
             '<div class="type-actions">' +
@@ -5628,7 +5838,7 @@
         (!fb ? weeklySkipButtonHtml() : '');
     } else {
       body = '<div class="exercise-prompt">' +
-          '<div class="prompt-lv"><span class="lv-text">' + lvPhraseHtml(entry.lv || '', { lessonId: entry.lessonId || '' }) + '</span> ' +
+          '<div class="prompt-lv"><span class="lv-text">' + (fb ? lvPhraseHtml(entry.lv || '', { lessonId: entry.lessonId || '' }) : highlightLv(entry.lv || '')) + '</span> ' +
           '<button class="speak-btn" type="button" data-speak="' + esc(entry.lv) + '" aria-label="Прослушать">🔊</button></div>' +
         '</div>' +
         '<div class="options">' + weeklyOptionsHtml(ex, fb) + '</div>' +
@@ -5731,6 +5941,7 @@
     s.index += 1;
     s.feedback = null;
     s.typed = '';
+    s.closeHint = '';
     renderWeeklySession();
     window.scrollTo(0, 0);
   }
@@ -5770,6 +5981,13 @@
         const typed = input ? input.value : '';
         if (!typed.trim()) { toast('Сначала введи ответ'); return; }
         const result = checkTyped(typed, ex.answer);
+        if (result.close) {
+          s.typed = typed;
+          s.closeHint = 'Проверь написание и попробуй ещё раз.';
+          renderWeeklySession();
+          return;
+        }
+        s.closeHint = '';
         finishWeeklyAnswer(ex, {
           correct: result.correct,
           approx: result.approx,
@@ -5798,6 +6016,7 @@
     s.index += 1;
     s.feedback = null;
     s.typed = '';
+    s.closeHint = '';
     renderWeeklySession();
     window.scrollTo(0, 0);
   }
@@ -5961,6 +6180,7 @@
       direction: 'lv-ru',
       mode: 'choice', // choice → input (Знаю) или answer (Не знаю / ошибка)
       typed: '',
+      closeHint: '',
       result: null,
       reviewed: 0,
       correct: 0,
@@ -5988,6 +6208,7 @@
     s.direction = reviewDirectionFor(s.current);
     s.mode = 'choice';
     s.typed = '';
+    s.closeHint = '';
     s.result = null;
   }
 
@@ -6015,6 +6236,7 @@
     if (!s || !s.current) return;
     s.mode = 'input';
     s.typed = '';
+    s.closeHint = '';
     renderReviewSession();
   }
 
@@ -6073,6 +6295,12 @@
     const result = checkTyped(typed, data.expected, {
       allowAlternatives: data.promptIsLv && normalizedWords(entry.lv).length === 1
     });
+    if (result.close) {
+      s.closeHint = 'Проверь написание и попробуй ещё раз.';
+      renderReviewSession();
+      return;
+    }
+    s.closeHint = '';
     state.stats.answers += 1;
     state.stats.reviews += 1;
     s.reviewed += 1;
@@ -6173,7 +6401,7 @@
       : '';
     const promptHtml = data.promptIsLv
       ? '<div class="flash-prompt-row">' +
-          '<div class="flash-prompt-lv">' + lvPhraseHtml(entry.lv, { lessonId: entry.lessonId || '' }) + '</div>' +
+          '<div class="flash-prompt-lv">' + (s.mode === 'answer' ? lvPhraseHtml(entry.lv, { lessonId: entry.lessonId || '' }) : highlightLv(entry.lv)) + '</div>' +
           '<button class="speak-btn" type="button" data-speak="' + esc(entry.lv) + '" aria-label="Прослушать">🔊</button>' +
         '</div>'
       : '<div class="flash-prompt-ru">' + (translation ? translationInlineHtml(translation) : '—') + '</div>';
@@ -6202,7 +6430,8 @@
         '<button class="btn btn-secondary btn-big" id="reviewDontKnowBtn" type="button">Не знаю</button>' +
       '</div>';
     } else if (s.mode === 'input') {
-      controls = '<form id="reviewForm" class="type-form review-form" autocomplete="off">' +
+      controls = (s.closeHint ? closeTypoNoticeHtml(s.closeHint) : '') +
+        '<form id="reviewForm" class="type-form review-form" autocomplete="off">' +
         '<input id="reviewInput" class="type-input" type="text" placeholder="' +
           (data.promptIsLv ? 'Напиши перевод по-русски…' : 'Напиши по-латышски…') +
           '" spellcheck="false" autocapitalize="off" autocomplete="off" value="' + esc(s.typed || '') + '">' +
@@ -7055,6 +7284,2323 @@
     if (restart) restart.addEventListener('click', startBlitz);
   }
 
+  /* ---------- Аудио-миссии: адаптивные диалоги ---------- */
+
+  const MISSION_LEVEL_META = {
+    A0: {
+      level: 'A0',
+      label: 'Базовый',
+      rate: 0.85,
+      rateLabel: '0.85x',
+      short: '0.85x · короткие реплики · подробная подсказка',
+      desc: 'Короткие прямые реплики, темп озвучки 0.85x и подробная русская задача к каждому ответу.'
+    },
+    A1: {
+      level: 'A1',
+      label: 'Уверенный',
+      rate: 1.0,
+      rateLabel: '1.0x',
+      short: '1.0x · 2–3 варианта реплик · уточняющие вопросы',
+      desc: 'Случайный выбор из 2–3 вариаций реплик с уточняющими вопросами, темп 1.0x и стандартная подсказка.'
+    },
+    A2: {
+      level: 'A2',
+      label: 'Продвинутый',
+      rate: 1.05,
+      rateLabel: '1.05x',
+      short: '1.05x · разговорные повороты · задание на латышском',
+      desc: 'Разговорные формулировки и неожиданные бытовые уточнения, темп 1.05x. Задание — на латышском, русский перевод спрятан под кнопкой страховки.'
+    }
+  };
+
+  // Каждая строка собеседника: lv — что звучит, ru — перевод, ans — принятые ответы.
+  // A0: одна короткая реплика. A1/A2: 2–3 варианта, один из них выбирается случайно.
+  const LIFE_MISSIONS = [
+    {
+      id: 'grandma',
+      title: 'Разговор с бабушкой',
+      desc: 'Приветствие, здоровье, погода, дела и планы',
+      icon: 'heart',
+      npc: 'Vecmāmiņa',
+      npcRole: 'бабушка',
+      place: 'У бабушки дома',
+      steps: [
+        {
+          task: 'Поздоровайся с бабушкой и спроси, как у неё дела.',
+          full: 'Поздоровайся с бабушкой, затем спроси, как у неё дела. Не забудь вежливое обращение.',
+          hint: 'Поздоровайся: «Labdien, vecmāmiņ!» — и спроси, как дела: «Kā tev klājas?»',
+          lv: 'Saki sveiki vecmāmiņai un pajautā, kā viņai klājas.',
+          ruA2: 'Поздоровайся с бабушкой и спроси, как у неё дела.',
+          lines: {
+            A0: [
+              { lv: 'Labdien, {userName}! Kā tev iet?', ru: 'Здравствуй, {userName}! Как ты?', ans: ['Labdien, vecmāmiņ! Kā tev klājas?', 'Sveika, vecmāmiņ! Kā tev iet?', 'Labdien! Man iet labi. Kā tev klājas?'] }
+            ],
+            A1: [
+              { lv: 'Labdien, {userName}! Sen tevi neredzēju. Kā tev klājas?', ru: 'Здравствуй, {userName}! Давно тебя не видела. Как у тебя дела?', ans: ['Labdien, vecmāmiņ! Kā tev klājas?', 'Sveika, vecmāmiņ! Man iet labi. Kā tev iet?'] },
+              { lv: 'Sveiks, dēliņ! Vai tu jau atnāci? Kā tev iet?', ru: 'Привет, внучок! Ты уже пришёл? Как ты?', ans: ['Labdien, vecmāmiņ! Jā, es jau atnācu. Kā tev klājas?', 'Sveika! Jā, es jau atnācu. Kā tev iet?'] }
+            ],
+            A2: [
+              { lv: 'Labdien, {userName}! Vai tu atnāci tikai uz kafiju, vai paliksi ilgāk?', ru: 'Здравствуй, {userName}! Ты пришёл только на кофе или останешься подольше?', ans: ['Labdien, vecmāmiņ! Es palikšu ilgāk. Kā tev klājas?', 'Sveika! Palikšu ilgāk. Kā tev iet?'] },
+              { lv: 'Sveiks! Vai tu gribi kafiju vai tēju? Un kā tev pašam iet?', ru: 'Привет! Ты хочешь кофе или чай? И как у тебя самого дела?', ans: ['Sveika, vecmāmiņ! Labprāt kafiju. Man iet labi. Kā tev klājas?', 'Labdien! Kafiju, lūdzu. Kā tev iet?'] }
+            ]
+          }
+        },
+        {
+          task: 'Скажи, что у тебя всё хорошо, и спроси, как здоровье у бабушки.',
+          full: 'Скажи, что у тебя всё хорошо, а затем спроси, как здоровье у бабушки.',
+          hint: 'Скажи: «Man viss labi» — у меня всё хорошо. Потом спроси: «Kā tev veselība?» — как твоё здоровье?',
+          lv: 'Pasaki, kā jūties, un pajautā vecmāmiņai par veselību; ja viņai vajag palīdzību, piedāvā to.',
+          ruA2: 'Скажи, как ты себя чувствуешь, и спроси бабушку о здоровье; если ей нужна помощь, предложи её.',
+          lines: {
+            A0: [
+              { lv: 'Kā tev veselība? Man viss kārtībā.', ru: 'Как твоё здоровье? У меня всё в порядке.', ans: ['Man viss labi. Kā tev veselība?', 'Man viss kārtībā. Kā tu jūties?'] }
+            ],
+            A1: [
+              { lv: 'Kā tu jūties? Es par tevi domāju.', ru: 'Как ты себя чувствуешь? Я о тебе думала.', ans: ['Man viss labi. Kā tev veselība?', 'Man viss kārtībā. Kā tu jūties?'] },
+              { lv: 'Vai tu esi vesels? Man šodien kājas mazliet sāp.', ru: 'Ты здоров? У меня сегодня ноги немного болят.', ans: ['Man viss labi. Kā tev veselība?', 'Esmu vesels. Kas tev sāp?'] }
+            ],
+            A2: [
+              { lv: 'Vai tu esi vesels? Man šodien galva sāp, un tabletes beigušās.', ru: 'Ты здоров? У меня сегодня болит голова, и таблетки закончились.', ans: ['Man viss labi. Vai man atnest tabletes?', 'Esmu vesels. Kā tev veselība? Es varu nopirkt zāles.'] },
+              { lv: 'Kā tu jūties? Es gribēju iet uz aptieku, bet nevaru.', ru: 'Как ты себя чувствуешь? Я хотела пойти в аптеку, но не могу.', ans: ['Man viss labi. Es varu aiziet uz aptieku.', 'Man viss kārtībā. Ko tev vajag no aptiekas?'] }
+            ]
+          }
+        },
+        {
+          task: 'Поговори о погоде: скажи, что сегодня хорошая погода.',
+          full: 'Скажи, что сегодня хорошая погода. Если хочешь, добавь, какая погода тебе нравится.',
+          hint: 'Скажи: «Šodien ir labs laiks» — сегодня хорошая погода. Если хочешь, добавь: «Man patīk silts laiks».',
+          lv: 'Parunā par laiku: pasaki, kāds laiks ir šodien, un atbildi uz jautājumu.',
+          ruA2: 'Поговори о погоде: скажи, какая сегодня погода, и ответь на вопрос.',
+          lines: {
+            A0: [
+              { lv: 'Šodien ir silts. Kāds laiks tev patīk?', ru: 'Сегодня тепло. Какая погода тебе нравится?', ans: ['Šodien ir labs laiks. Man patīk silts laiks.', 'Šodien ir silts un saulains. Man patīk labs laiks.'] }
+            ],
+            A1: [
+              { lv: 'Šodien ir silts, vai ne? Kāds laiks tev patīk?', ru: 'Сегодня тепло, правда? Какая погода тебе нравится?', ans: ['Jā, šodien ir labs laiks. Man patīk silts laiks.', 'Šodien ir silts un saulains. Man patīk labs laiks.'] },
+              { lv: 'Šodien ir silts, bet rīt būs lietus. Vai tev patīk lietains laiks?', ru: 'Сегодня тепло, но завтра будет дождь. Тебе нравится дождливая погода?', ans: ['Nē, man patīk silts laiks. Šodien ir labs laiks.', 'Šodien ir labs laiks. Lietus man nepatīk.'] }
+            ],
+            A2: [
+              { lv: 'Šodien ir plus divdesmit, bet rīt sola sniegu. Vai tu tici laika prognozei?', ru: 'Сегодня плюс двадцать, но завтра обещают снег. Ты веришь прогнозу?', ans: ['Šodien ir labs laiks. Prognozei īsti neticu.', 'Šodien ir silts, bet rīt sniegs? Neticu.'] },
+              { lv: 'Ārā ir silts, bet es dzirdēju, ka vakarā būs negaiss. Vai tu baidies no pērkona?', ru: 'На улице тепло, но я слышала, что вечером будет гроза. Ты боишься грома?', ans: ['Šodien ir labs laiks. Pērkona gan bail.', 'Nedaudz. Bet šodien ir silts un jauki.'] }
+            ]
+          }
+        },
+        {
+          task: 'Расскажи, что ты работаешь, и спроси, что бабушка делает сегодня.',
+          full: 'Скажи, что ты работаешь, а потом спроси, чем бабушка занимается сегодня.',
+          hint: 'Скажи: «Es strādāju» — я работаю. Потом спроси: «Ko tu šodien dari?» — что ты делаешь сегодня.',
+          lv: 'Pajautā, ko vecmāmiņa dara šodien, un atbildi uz viņas lūgumu vai problēmu.',
+          ruA2: 'Спроси, что бабушка делает сегодня, и отреагируй на её просьбу или проблему.',
+          lines: {
+            A0: [
+              { lv: 'Es šodien esmu mājās. Un ko tu dari?', ru: 'Я сегодня дома. А что делаешь ты?', ans: ['Es strādāju. Ko tu šodien dari?', 'Es strādāju. Un ko tu dari?'] }
+            ],
+            A1: [
+              { lv: 'Es šodien lasu grāmatu. Un ko tu dari?', ru: 'Я сегодня читаю книгу. А ты что делаешь?', ans: ['Es strādāju. Ko tu vēl dari?', 'Es strādāju. Vai tu lasi interesantu grāmatu?'] },
+              { lv: 'Man šodien daudz darba: jācep pīrāgi. Un ko tu dari?', ru: 'У меня сегодня много работы: надо печь пироги. А ты чем занимаешься?', ans: ['Es strādāju. Ko tu cepsi?', 'Es strādāju. Vai tu cepi pīrāgus?'] }
+            ],
+            A2: [
+              { lv: 'Es šodien cepu ābolu pīrāgu, bet āboli beidzās. Vai tu varētu atnest?', ru: 'Я сегодня пеку яблочный пирог, но яблоки закончились. Ты не мог бы принести?', ans: ['Jā, es atnesīšu ābolus. Un ko tu vēl dari?', 'Labprāt atnesīšu. Vai tev vajag daudz?'] },
+              { lv: 'Es gribēju cept pīrāgus, bet krāsns salūza. Tagad domāju, ko darīt.', ru: 'Я хотела испечь пироги, но духовка сломалась. Теперь думаю, что делать.', ans: ['Žēl! Varbūt es varu palīdzēt? Ko tu darīsi?', 'Es varu aiznest krāsni remontēt. Ko tu darīsi?'] }
+            ]
+          }
+        },
+        {
+          task: 'Спроси, какие у бабушки планы на выходные.',
+          full: 'Ответь, что придёшь, и спроси, какие у бабушки планы на выходные.',
+          hint: 'Спроси: «Kādi ir tavi plāni?» — какие у тебя планы? Или подробнее: «Kādi ir tavi plāni nedēļas nogalē?»',
+          lv: 'Pajautā, kādi ir vecmāmiņas plāni svētdienai, un atbildi uz viņas jautājumu.',
+          ruA2: 'Спроси, какие у бабушки планы на воскресенье, и ответь на её вопрос.',
+          lines: {
+            A0: [
+              { lv: 'Vai tu atnāksi svētdien?', ru: 'Ты придёшь в воскресенье?', ans: ['Jā, atnākšu. Kādi ir tavi plāni?', 'Jā. Kādi ir tavi plāni svētdienā?'] }
+            ],
+            A1: [
+              { lv: 'Svētdien mēs visi ēdīsim pusdienas. Vai tu pievienosies?', ru: 'В воскресенье мы все будем обедать. Ты присоединишься?', ans: ['Jā, ar prieku! Kādi ir tavi plāni?', 'Labprāt! Vai svētdien būs visas ģimenes pusdienas?'] },
+              { lv: 'Vai tev svētdien ir laiks? Man ir ideja.', ru: 'У тебя есть время в воскресенье? У меня есть идея.', ans: ['Jā, man ir laiks. Kādi ir tavi plāni?', 'Jā. Kas tev ir padomā?'] }
+            ],
+            A2: [
+              { lv: 'Svētdien gribēju cept kūku, bet cukurs beidzās. Varbūt tu atnesīsi?', ru: 'В воскресенье хотела испечь торт, но сахар закончился. Может, ты принесёшь?', ans: ['Jā, atnesīšu cukuru. Kādi ir tavi plāni?', 'Labprāt. Vai svētdien būs kūka?'] },
+              { lv: 'Vai svētdien atnāksi? Tikai brīdinu: man būs arī kaimiņiene, kura runā tikai latviski.', ru: 'Ты придёшь в воскресенье? Только предупреждаю: у меня будет и соседка, которая говорит только по-латышски.', ans: ['Jā, atnākšu. Būs jārunā latviski!', 'Labi, atnākšu. Kādi ir tavi plāni?'] }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      id: 'cafe',
+      title: 'Кафе и заказ',
+      desc: 'Напиток, еда, уточнения и оплата',
+      icon: 'coffee',
+      npc: 'Viesmīlis',
+      npcRole: 'официант',
+      place: 'Кафе в центре города',
+      steps: [
+        {
+          task: 'Закажи кофе с молоком.',
+          full: 'Закажи кофе с молоком. Начни с вежливого приветствия.',
+          hint: 'Скажи: «Kafiju ar pienu, lūdzu» — кофе с молоком, пожалуйста.',
+          lv: 'Pasūti kafiju ar pienu; ja kafijas nav, izvēlies piedāvāto alternatīvu.',
+          ruA2: 'Закажи кофе с молоком; если кофе нет, выбери предложенную альтернативу.',
+          lines: {
+            A0: [
+              { lv: 'Labdien, {userName}! Ko jūs vēlaties?', ru: 'Здравствуйте, {userName}! Что желаете?', ans: ['Kafiju ar pienu, lūdzu.', 'Labdien! Kafiju ar pienu, lūdzu.'] }
+            ],
+            A1: [
+              { lv: 'Labdien, {userName}! Ko šodien varu piedāvāt?', ru: 'Здравствуйте, {userName}! Что я могу предложить сегодня?', ans: ['Kafiju ar pienu, lūdzu.', 'Labdien! Kafiju ar pienu, lūdzu.'] },
+              { lv: 'Sveiki! Vai jau esat izlēmuši, ko dzersiet?', ru: 'Здравствуйте! Вы уже решили, что будете пить?', ans: ['Jā, kafiju ar pienu, lūdzu.', 'Kafiju ar pienu, lūdzu.'] }
+            ],
+            A2: [
+              { lv: 'Labdien, {userName}! Jaunā kafijas mašīna šodien nestrādā, tāpēc kafijas nav. Varbūt tēja?', ru: 'Здравствуйте, {userName}! Новая кофемашина сегодня не работает, поэтому кофе нет. Может, чай?', ans: ['Žēl. Tad tēju ar pienu, lūdzu.', 'Ja kafijas nav, tad tēju, lūdzu.'] },
+              { lv: 'Labdien! Kafija šodien ir tikai melna — piens beidzās. Ko darīsim?', ru: 'Здравствуйте! Кофе сегодня только чёрный — молоко закончилось. Что будем делать?', ans: ['Tad melnu kafiju, lūdzu.', 'Labi, melna kafija der.'] }
+            ]
+          }
+        },
+        {
+          task: 'Закажи круассан.',
+          full: 'Закажи круассан. Ответь на вопрос официанта.',
+          hint: 'Скажи: «Krustniņu, lūdzu» — круассан, пожалуйста.',
+          lv: 'Pasūti krustniņu; ja tā nav, piekrīti piedāvātajai alternatīvai.',
+          ruA2: 'Закажи круассан; если его нет, согласись на предложенную альтернативу.',
+          lines: {
+            A0: [
+              { lv: 'Ko jūs ēdīsit?', ru: 'Что будете есть?', ans: ['Krustniņu, lūdzu.', 'Es gribu krustniņu, lūdzu.'] }
+            ],
+            A1: [
+              { lv: 'Varbūt piesakiet arī kaut ko saldu?', ru: 'Может, закажете ещё что-нибудь сладкое?', ans: ['Jā, krustniņu, lūdzu.', 'Krustniņu, lūdzu.'] },
+              { lv: 'Ko jums atnest pie kafijas?', ru: 'Что принести к кофе?', ans: ['Krustniņu, lūdzu.', 'Es gribētu krustniņu.'] }
+            ],
+            A2: [
+              { lv: 'Diemžēl krustniņu šodien vairs nav. Vai der kanēļa bulciņa?', ru: 'К сожалению, круассанов сегодня больше нет. Подойдёт булочка с корицей?', ans: ['Jā, kanēļa bulciņa der, lūdzu.', 'Labi, tad kanēļa bulciņu, lūdzu.'] },
+              { lv: 'Krustniņus šodien izpirkām. Vai varu piedāvāt siera kūku?', ru: 'Круассаны сегодня раскупили. Могу предложить чизкейк?', ans: ['Jā, siera kūka der, lūdzu.', 'Labi, tad siera kūku, lūdzu.'] }
+            ]
+          }
+        },
+        {
+          task: 'Уточни, что кофе с молоком и без сахара.',
+          full: 'Уточни, что для кофе нужно молоко, а сахар не нужен.',
+          hint: 'Скажи: «Ar pienu, bez cukura, lūdzu» — с молоком, без сахара, пожалуйста.',
+          lv: 'Precizē, ka kafija ir ar pienu un bez cukura; ja kaut kā nav, piekrīti, ko piedāvā.',
+          ruA2: 'Уточни, что кофе с молоком и без сахара; если чего-то нет, согласись на предложенное.',
+          lines: {
+            A0: [
+              { lv: 'Ar pienu vai bez?', ru: 'С молоком или без?', ans: ['Ar pienu, bez cukura, lūdzu.', 'Ar pienu, lūdzu. Bez cukura.'] }
+            ],
+            A1: [
+              { lv: 'Pienu vai krējumu?', ru: 'Молоко или сливки?', ans: ['Ar pienu, bez cukura, lūdzu.', 'Ar pienu, lūdzu.'] },
+              { lv: 'Vai jums likt cukuru?', ru: 'Вам положить сахар?', ans: ['Nē, paldies, bez cukura.', 'Bez cukura, lūdzu.'] }
+            ],
+            A2: [
+              { lv: 'Piens, diemžēl, beidzās, bet krējums ir. Der?', ru: 'Молоко, к сожалению, закончилось, но сливки есть. Подойдёт?', ans: ['Jā, krējums der. Un bez cukura, lūdzu.', 'Labi, ar krējumu, bez cukura, lūdzu.'] },
+              { lv: 'Cukura nav, jo noliktavā bija kļūda. Vai pieņemat kafiju bez cukura?', ru: 'Сахара нет, в кладовой была ошибка. Примете кофе без сахара?', ans: ['Jā, bez cukura, lūdzu. Un ar pienu.', 'Protams, bez cukura der.'] }
+            ]
+          }
+        },
+        {
+          task: 'Попроси счёт и спроси, можно ли платить картой.',
+          full: 'Откажись от добавки и попроси счёт.',
+          hint: 'Скажи: «Rēķinu, lūdzu» — счёт, пожалуйста. Потом спроси: «Vai var maksāt ar karti?» — можно ли платить картой.',
+          lv: 'Lūdz rēķinu un atbildi, kā apmaksāsi, ja terminālis nestrādā.',
+          ruA2: 'Попроси счёт и ответь, как будешь платить, если терминал не работает.',
+          lines: {
+            A0: [
+              { lv: 'Vai vēlaties vēl kaut ko?', ru: 'Хотите ещё что-нибудь?', ans: ['Nē, paldies. Rēķinu, lūdzu.', 'Paldies, rēķinu, lūdzu.'] }
+            ],
+            A1: [
+              { lv: 'Vai jums jau visu atnest?', ru: 'Вам уже всё принести?', ans: ['Jā, paldies. Rēķinu, lūdzu. Vai var maksāt ar karti?', 'Rēķinu, lūdzu. Vai var maksāt ar karti?'] },
+              { lv: 'Kā jums garšoja?', ru: 'Как вам понравилось?', ans: ['Ļoti garšīgi, paldies. Rēķinu, lūdzu. Vai var maksāt ar karti?', 'Bija garšīgi. Rēķinu, lūdzu. Vai var maksāt ar karti?'] }
+            ],
+            A2: [
+              { lv: 'Rēķins, lūdzu? Protams. Bet brīdināma: karšu terminālis šodien nestrādā. Vai varat maksāt skaidrā naudā?', ru: 'Счёт, пожалуйста? Конечно. Но предупреждаю: карточный терминал сегодня не работает. Можете заплатить наличными?', ans: ['Jā, varu maksāt skaidrā naudā. Cik kopā?', 'Labi, maksāšu skaidrā naudā. Rēķinu, lūdzu.'] },
+              { lv: 'Rēķins ir 8,40 eiro. Tiesa, karšu terminālis kārtējo reizi nedarbojas. Skaidra nauda?', ru: 'Счёт 8,40 евро. Правда, карточный терминал в очередной раз не работает. Наличные?', ans: ['Jā, lūdzu, 8,40 eiro skaidrā naudā.', 'Labi, maksāšu skaidrā naudā.'] }
+            ]
+          }
+        },
+        {
+          task: 'Поблагодари и скажи, что всё было вкусно.',
+          full: 'Поблагодари официанта и скажи, что всё было вкусно. Не забудь попрощаться.',
+          hint: 'Скажи: «Paldies! Viss bija ļoti garšīgi» — спасибо, всё было очень вкусно.',
+          lv: 'Pateicies par ēdienu un atbildi uz viesmīļa piezīmi.',
+          ruA2: 'Поблагодари за еду и отреагируй на замечание официанта.',
+          lines: {
+            A0: [
+              { lv: 'Lūdzu, jūsu rēķins.', ru: 'Пожалуйста, ваш счёт.', ans: ['Paldies! Viss bija garšīgi. Uz redzēšanos!', 'Paldies, uz redzēšanos!'] }
+            ],
+            A1: [
+              { lv: 'Šeit jūsu rēķins. Vai viss bija apmierinoši?', ru: 'Вот ваш счёт. Всё было хорошо?', ans: ['Jā, viss bija ļoti garšīgi. Paldies!', 'Jā, paldies, viss bija lieliski.'] },
+              { lv: 'Paldies par vizīti! Gaidīsim jūs atkal.', ru: 'Спасибо за визит! Будем ждать вас снова.', ans: ['Paldies! Uz redzēšanos!', 'Liels paldies! Viss bija garšīgi.'] }
+            ],
+            A2: [
+              { lv: 'Atvainojiet, es aizmirsu pievienot kafiju rēķinam. Vai tas ir kārtībā?', ru: 'Извините, я забыл добавить кофе в счёт. Всё в порядке?', ans: ['Jā, protams. Lūdzu, pievienojiet. Paldies!', 'Jā, tas ir kārtībā. Paldies par godīgumu!'] },
+              { lv: 'Atvainojiet, jūs aizmirsāt cepuri! Un vai viss bija garšīgi?', ru: 'Извините, вы забыли шапку! И всё было вкусно?', ans: ['Ai, paldies! Jā, viss bija ļoti garšīgi. Uz redzēšanos!', 'Paldies, ka pateicāt! Viss bija lieliski.'] }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      id: 'shop',
+      title: 'Магазин и покупки',
+      desc: 'Наличие, цена, размер, пакет и оплата',
+      icon: 'cart',
+      npc: 'Pārdevēja',
+      npcRole: 'продавщица',
+      place: 'Магазин одежды',
+      steps: [
+        {
+          task: 'Спроси, есть ли синяя рубашка.',
+          full: 'Спроси у продавца, есть ли синяя рубашка. Начни с приветствия.',
+          hint: 'Спроси: «Vai jums ir zils krekls?» — есть ли у вас синяя рубашка.',
+          lv: 'Pajautā, vai ir zils krekls; ja tā nav, palūdz parādīt citu.',
+          ruA2: 'Спроси, есть ли синяя рубашка; если её нет, попроси показать другую.',
+          lines: {
+            A0: [
+              { lv: 'Labdien, {userName}! Ko jūs meklējat?', ru: 'Здравствуйте, {userName}! Что вы ищете?', ans: ['Vai jums ir zils krekls?', 'Labdien! Vai jums ir zils krekls?'] }
+            ],
+            A1: [
+              { lv: 'Labdien, {userName}! Vai varu palīdzēt? Ko meklējat?', ru: 'Здравствуйте, {userName}! Могу помочь? Что вы ищете?', ans: ['Vai jums ir zils krekls?', 'Es meklēju zilu kreklu. Vai jums tāds ir?'] },
+              { lv: 'Sveiki! Šodien ir atlaides. Ko jūs skatāties?', ru: 'Здравствуйте! Сегодня скидки. На что вы смотрите?', ans: ['Vai jums ir zils krekls?', 'Es meklēju zilu kreklu. Vai jums tāds ir?'] }
+            ],
+            A2: [
+              { lv: 'Labdien, {userName}! Zilie krekli beigušies, bet ir zaļi un balti. Ko darīsim?', ru: 'Здравствуйте, {userName}! Синие рубашки закончились, но есть зелёные и белые. Что будем делать?', ans: ['Vai zaļais ir tādā pašā izmērā?', 'Tad parādiet, lūdzu, balto kreklu.'] },
+              { lv: 'Diemžēl zilo kreklu vairs nav. Vai jums der balts vai zaļš?', ru: 'К сожалению, синих рубашек больше нет. Вам подойдёт белая или зелёная?', ans: ['Balts der. Vai tam ir mans izmērs?', 'Parādiet, lūdzu, balto.'] }
+            ]
+          }
+        },
+        {
+          task: 'Спроси, сколько стоит рубашка.',
+          full: 'Спроси, сколько стоит рубашка.',
+          hint: 'Спроси: «Cik maksā krekls?» — сколько стоит рубашка.',
+          lv: 'Pajautā cenu un interesējies, cik maksā ar atlaidi.',
+          ruA2: 'Спроси цену и уточни, сколько стоит со скидкой.',
+          lines: {
+            A0: [
+              { lv: 'Šis ir skaists krekls.', ru: 'Это красивая рубашка.', ans: ['Cik maksā krekls?', 'Cik tas maksā?'] }
+            ],
+            A1: [
+              { lv: 'Šis krekls ir no kokvilnas. Kā jums patīk?', ru: 'Эта рубашка из хлопка. Как вам нравится?', ans: ['Ļoti labi. Cik maksā krekls?', 'Smuks. Cik tas maksā?'] },
+              { lv: 'Tas ir viens no mūsu populārākajiem modeļiem.', ru: 'Это одна из наших самых популярных моделей.', ans: ['Cik maksā krekls?', 'Cik tas maksā?'] }
+            ],
+            A2: [
+              { lv: 'Šis krekls maksā 24 eiro, bet šodien ir 20% atlaide. Vai jūs to ņemat?', ru: 'Эта рубашка стоит 24 евро, но сегодня скидка 20%. Берёте?', ans: ['Cik tad maksā ar atlaidi?', 'Jā, cena ar atlaidi ir laba. Cik tas būs?'] },
+              { lv: 'Cena ir 24 eiro, bet atlaide attiecas tikai uz zaļajiem krekliem. Vai jums tas der?', ru: 'Цена 24 евро, но скидка распространяется только на зелёные рубашки. Вам подходит?', ans: ['Cik maksā zaļais ar atlaidi?', 'Labi, cik tad maksā zaļais?'] }
+            ]
+          }
+        },
+        {
+          task: 'Спроси, есть ли размер M.',
+          full: 'Спроси, есть ли нужный размер. Назови размер, который тебе нужен.',
+          hint: 'Спроси: «Vai jums ir M izmērs?» — есть ли у вас размер M.',
+          lv: 'Palūdz M izmēru; ja tā nav, noskaidro, vai der cits.',
+          ruA2: 'Попроси размер M; если его нет, уточни, подойдёт ли другой.',
+          lines: {
+            A0: [
+              { lv: 'Kāds jums ir izmērs?', ru: 'Какой у вас размер?', ans: ['Vai jums ir M izmērs?', 'M izmērs, lūdzu.'] }
+            ],
+            A1: [
+              { lv: 'Kādu izmēru jums vajag?', ru: 'Какой размер вам нужен?', ans: ['Vai jums ir M izmērs?', 'M izmēru, lūdzu. Vai tas ir pieejams?'] },
+              { lv: 'Šis modelis ir mazs. Kāds izmērs jūs parasti valkājat?', ru: 'Эта модель маломерит. Какой размер вы обычно носите?', ans: ['Parasti M. Vai jums ir M izmērs?', 'M izmēru, lūdzu.'] }
+            ],
+            A2: [
+              { lv: 'M izmērs ir pēdējais, bet tas ir izstādītais eksemplārs. Vai jūs to joprojām ņemat?', ru: 'Размер M последний, но это выставочный экземпляр. Вы всё равно возьмёте?', ans: ['Vai jums ir cits M izmērs?', 'Vai ir vēl viens M izmērs?'] },
+              { lv: 'M izmēra vairs nav, bet L izmērs ir. Vai L der?', ru: 'Размера M больше нет, но есть L. L подойдёт?', ans: ['Labi, parādiet L, lūdzu.', 'Vai varat izmērīt? Varbūt L der.'] }
+            ]
+          }
+        },
+        {
+          task: 'Попроси пакет.',
+          full: 'Попроси пакет. Ответь на вопрос продавца.',
+          hint: 'Скажи: «Maisiņu, lūdzu» — пакет, пожалуйста.',
+          lv: 'Palūdz maisiņu; ja to nav vai tas ir dārāks, piekrīti piedāvātajai alternatīvai.',
+          ruA2: 'Попроси пакет; если его нет или он дороже, согласись на предложенную альтернативу.',
+          lines: {
+            A0: [
+              { lv: 'Vai jums vajag maisiņu?', ru: 'Вам нужен пакет?', ans: ['Jā, maisiņu, lūdzu.', 'Jā, lūdzu, maisiņu.'] }
+            ],
+            A1: [
+              { lv: 'Vai jums vajag maisiņu? Tas maksā 20 centus.', ru: 'Вам нужен пакет? Он стоит 20 центов.', ans: ['Jā, maisiņu, lūdzu.', 'Jā, lūdzu. Vai tas maksā 20 centus?'] },
+              { lv: 'Vai likt visu vienā maisiņā?', ru: 'Сложить всё в один пакет?', ans: ['Jā, lūdzu, vienā maisiņā.', 'Jā, maisiņu, lūdzu.'] }
+            ],
+            A2: [
+              { lv: 'Diemžēl papīra maisiņi beigušies. Ir tikai auduma soma par 2 eiro. Vai der?', ru: 'К сожалению, бумажные пакеты закончились. Есть только тканевая сумка за 2 евро. Подойдёт?', ans: ['Jā, auduma soma der, lūdzu.', 'Labi, tad auduma somu, lūdzu.'] },
+              { lv: 'Maisiņi ir, bet tikai lielie — 35 centi. Vai varat paņemt tādu?', ru: 'Пакеты есть, но только большие — 35 центов. Возьмёте такой?', ans: ['Jā, lielais der, lūdzu.', 'Labi, ņemšu lielo maisiņu.'] }
+            ]
+          }
+        },
+        {
+          task: 'Спроси, можно ли заплатить картой.',
+          full: 'Спроси, можно ли заплатить картой. Не забудь уточнить способ оплаты.',
+          hint: 'Спроси: «Vai var maksāt ar karti?» — можно ли заплатить картой.',
+          lv: 'Noskaidro, kā var samaksāt, un atbildi uz pārdevējas jautājumu.',
+          ruA2: 'Уточни, как можно заплатить, и ответь на вопрос продавца.',
+          lines: {
+            A0: [
+              { lv: 'Kopā ir 24 eiro. Kā jūs maksāsiet?', ru: 'Всего 24 евро. Как будете платить?', ans: ['Vai var maksāt ar karti?', 'Ar karti, lūdzu.'] }
+            ],
+            A1: [
+              { lv: 'Kopā 24 eiro. Vai maksāsiet ar karti vai skaidrā naudā?', ru: 'Всего 24 евро. Будете платить картой или наличными?', ans: ['Ar karti, lūdzu.', 'Vai var maksāt ar karti?'] },
+              { lv: 'Jūsu krekli kopā 24 eiro. Kā jums ērtāk maksāt?', ru: 'Ваши рубашки — всего 24 евро. Как вам удобнее заплатить?', ans: ['Ar karti, lūdzu.', 'Vai var maksāt ar karti?'] }
+            ],
+            A2: [
+              { lv: 'Kopā 24 eiro. Atvainojiet, karšu lasītājs nestrādā. Vai varat samaksāt skaidrā naudā?', ru: 'Всего 24 евро. Извините, считыватель карт не работает. Можете заплатить наличными?', ans: ['Jā, varu samaksāt skaidrā naudā.', 'Labi, maksāšu skaidrā naudā. Vai var saņemt čeku?'] },
+              { lv: 'Kopā 24 eiro. Vai jums ir 20 un 4 eiro bez atlikuma?', ru: 'Всего 24 евро. У вас есть 20 и 4 евро без сдачи?', ans: ['Jā, lūdzu, 20 un 4 eiro.', 'Nē, man ir tikai 50 eiro. Vai var ar karti?'] }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      id: 'transport',
+      title: 'Улица и транспорт',
+      desc: 'Маршрут, остановка и покупка билета',
+      icon: 'bus',
+      npc: 'Autobusa vadītājs',
+      npcRole: 'водитель автобуса',
+      place: 'Автобусная остановка',
+      steps: [
+        {
+          task: 'Спроси, идёт ли этот автобус в центр.',
+          full: 'Спроси водителя, идёт ли этот автобус в центр. Начни с приветствия.',
+          hint: 'Спроси: «Vai šis autobuss brauc uz centru?» — идёт ли этот автобус в центр.',
+          lv: 'Pajautā, vai autobuss brauc uz centru, un atbildi, ja maršruts ir mainījies.',
+          ruA2: 'Спроси, идёт ли автобус в центр, и ответь, если маршрут изменился.',
+          lines: {
+            A0: [
+              { lv: 'Labdien, {userName}! Kāds ir jūsu jautājums?', ru: 'Здравствуйте, {userName}! Какой у вас вопрос?', ans: ['Vai šis autobuss brauc uz centru?', 'Labdien! Vai šis autobuss iet uz centru?'] }
+            ],
+            A1: [
+              { lv: 'Labdien, {userName}! Vai meklējat pareizo autobusu?', ru: 'Здравствуйте, {userName}! Ищете нужный автобус?', ans: ['Jā, vai šis autobuss brauc uz centru?', 'Jā. Vai šis autobuss iet uz centru?'] },
+              { lv: 'Sveiki! Uz kurieni jūs braucat?', ru: 'Здравствуйте! Куда вы едете?', ans: ['Uz centru. Vai šis autobuss tur brauc?', 'Es braucu uz centru. Vai šis ir pareizais autobuss?'] }
+            ],
+            A2: [
+              { lv: 'Šis autobuss brauc uz centru, bet šodien neapstājas pie Dzelzceļa stacijas. Vai jums tas der?', ru: 'Этот автобус идёт в центр, но сегодня не останавливается у Железнодорожного вокзала. Вам подойдёт?', ans: ['Man der, man vajag tikai centru.', 'Jā, man jābrauc tikai uz centru.'] },
+              { lv: 'Uz centru jā, bet biļetes šodien var pirkt tikai pie vadītāja. Vai tas der?', ru: 'В центр — да, но билеты сегодня можно купить только у водителя. Вам подойдёт?', ans: ['Jā, tas der. Vai šis autobuss brauc uz centru?', 'Labi, es nopirkšu biļeti pie vadītāja.'] }
+            ]
+          }
+        },
+        {
+          task: 'Спроси, на какой остановке выйти.',
+          full: 'Спроси, на какой остановке тебе выйти.',
+          hint: 'Спроси: «Kur man jāiziet?» — где мне выйти.',
+          lv: 'Noskaidro, kur jāiziet, un atbildi uz vadītāja jautājumu.',
+          ruA2: 'Узнай, где выходить, и ответь на вопрос водителя.',
+          lines: {
+            A0: [
+              { lv: 'Jūs braucat uz centru?', ru: 'Вы едете в центр?', ans: ['Jā. Kur man jāiziet?', 'Jā, lūdzu. Kur ir mana pietura?'] }
+            ],
+            A1: [
+              { lv: 'Uz centru ir vēl trīs pieturas. Vai jums vajag kādu noteiktu pieturu?', ru: 'До центра ещё три остановки. Вам нужна какая-то определённая остановка?', ans: ['Kur man jāiziet, lai nokļūtu centrā?', 'Kā sauc pieturu centrā?'] },
+              { lv: 'Centrā būs pietura «Brīvības bulvāris». Vai tā jums der?', ru: 'В центре будет остановка «Бульвар Свободы». Вам подойдёт?', ans: ['Jā, es tur iziešu. Vai tā ir centra pietura?', 'Jā, paldies. Cik ilgi vēl jābrauc?'] }
+            ],
+            A2: [
+              { lv: 'Pietura «Brīvības bulvāris» šodien ir slēgta remonta dēļ. Jums jāiziet «Esplanādē». Vai zināt, kur tā ir?', ru: 'Остановка «Бульвар Свободы» сегодня закрыта из-за ремонта. Вам нужно выйти на «Эспланаде». Вы знаете, где это?', ans: ['Nē, nezinu. Vai varat pateikt, kur tā ir?', 'Nē. Lūdzu, pateiciet, kad jāiziet!'] },
+              { lv: 'Mēs braucam garām centram — šodien ir satiksmes sastrēgums. Jums būs jāiziet agrāk. Vai labi?', ru: 'Мы проезжаем мимо центра — сегодня пробка. Вам придётся выйти раньше. Хорошо?', ans: ['Labi, kur tad man jāiziet?', 'Vai varat pateikt, kur ir tuvākā pietura?'] }
+            ]
+          }
+        },
+        {
+          task: 'Попроси один билет.',
+          full: 'Скажи водителю, что тебе нужен один билет.',
+          hint: 'Скажи: «Vienu biļeti, lūdzu» — один билет, пожалуйста.',
+          lv: 'Nopērc vienu biļeti un atbildi uz vadītāja jautājumu par naudu vai karti.',
+          ruA2: 'Купи один билет и ответь на вопрос водителя о деньгах или карте.',
+          lines: {
+            A0: [
+              { lv: 'Vai jums ir biļete?', ru: 'У вас есть билет?', ans: ['Nē. Vienu biļeti, lūdzu.', 'Vienu biļeti, lūdzu.'] }
+            ],
+            A1: [
+              { lv: 'Vai jums ir biļete? Ja nav, var nopirkt pie manis.', ru: 'У вас есть билет? Если нет, можно купить у меня.', ans: ['Man nav. Vienu biļeti, lūdzu.', 'Nē, lūdzu, vienu biļeti.'] },
+              { lv: 'Kur jūs iegādāsieties biļeti?', ru: 'Где вы купите билет?', ans: ['Pie jums, lūdzu. Vienu biļeti.', 'Vienu biļeti, lūdzu.'] }
+            ],
+            A2: [
+              { lv: 'Vienas biļetes cena ir 1,50 eiro, bet man nav sīknaudas. Vai jums ir 1,50 bez atlikuma?', ru: 'Цена одного билета — 1,50 евро, но у меня нет мелочи. У вас есть 1,50 без сдачи?', ans: ['Jā, lūdzu, 1,50 eiro.', 'Nē, man ir tikai 5 eiro. Vai varat samainīt?'] },
+              { lv: 'Biļetes pie manis ir tikai ar karti. Vai jums ir karte?', ru: 'Билеты у меня только по карте. У вас есть карта?', ans: ['Jā, man ir karte. Vienu biļeti, lūdzu.', 'Jā, lūdzu. Vai var maksāt ar karti?'] }
+            ]
+          }
+        },
+        {
+          task: 'Поблагодари водителя и попрощайся.',
+          full: 'Поблагодари водителя и попрощайся.',
+          hint: 'Скажи: «Paldies! Uz redzēšanos!» — спасибо! До свидания!',
+          lv: 'Pateicies vadītājam un atvadies.',
+          ruA2: 'Поблагодари водителя и попрощайся.',
+          lines: {
+            A0: [
+              { lv: 'Lūdzu, jūsu biļete.', ru: 'Пожалуйста, ваш билет.', ans: ['Paldies! Uz redzēšanos!', 'Liels paldies!'] }
+            ],
+            A1: [
+              { lv: 'Vai jums vēl kaut ko vajag?', ru: 'Вам нужно ещё что-нибудь?', ans: ['Nē, paldies. Uz redzēšanos!', 'Nē, tas viss. Paldies!'] },
+              { lv: 'Lūdzu, jūsu biļete. Labu ceļu!', ru: 'Пожалуйста, ваш билет. Счастливого пути!', ans: ['Paldies! Uz redzēšanos!', 'Paldies, arī jums!'] }
+            ],
+            A2: [
+              { lv: 'Jūsu biļete. Tikai neaizmirstiet to piezīmēt — kontrolieri šodien ir īpaši aktīvi.', ru: 'Ваш билет. Только не забудьте его прокомпостировать — контролёры сегодня особенно активны.', ans: ['Paldies! Kur ir kompostieris?', 'Labi, paldies! Uz redzēšanos!'] },
+              { lv: 'Jūsu biļete. Un atvainojiet, ka autobuss kavējas — šodien ir sastrēgumi.', ru: 'Ваш билет. И извините, что автобус задерживается — сегодня пробки.', ans: ['Nekas, paldies! Uz redzēšanos!', 'Saprotu. Paldies par biļeti!'] }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      id: 'intro',
+      title: 'Знакомство и о себе',
+      desc: 'Имя, откуда ты, работа и изучение языка',
+      icon: 'user',
+      npc: 'Anna',
+      npcRole: 'новая знакомая',
+      place: 'Встреча в городе',
+      steps: [
+        {
+          task: 'Скажи, как тебя зовут.',
+          full: 'Скажи, как тебя зовут. Назови только имя — без лишних фраз.',
+          hint: 'Скажи: «Mani sauc ...» — меня зовут ... . Например: «Mani sauc Jānis» или «Mani sauc Anna».',
+          lv: 'Pasaki, kā tevi sauc.',
+          ruA2: 'Скажи, как тебя зовут.',
+          lines: {
+            A0: [
+              { lv: 'Sveiki! Kā tevi sauc?', ru: 'Привет! Как тебя зовут?', ans: [], name: true }
+            ],
+            A1: [
+              { lv: 'Sveiki! Es esmu Anna. Un kā tevi sauc?', ru: 'Привет! Я Анна. А тебя как зовут?', ans: [], name: true },
+              { lv: 'Labdien! Mūs vēl nepazīstam. Kāds ir tavs vārds?', ru: 'Здравствуйте! Мы ещё не знакомы. Как твоё имя?', ans: [], name: true }
+            ],
+            A2: [
+              { lv: 'Sveiki! Atvainojiet, vai mēs esam pazīstami? Es esmu Anna. Kā tevi sauc?', ru: 'Здравствуйте! Извините, мы знакомы? Я Анна. Как тебя зовут?', ans: [], name: true },
+              { lv: 'Čau! Es esmu Anna. Tikai nesaki, ka mūs jau kāds iepazīstināja — es neatceros. Kā tevi sauc?', ru: 'Привет! Я Анна. Только не говори, что нас уже кто-то знакомил — я не помню. Как тебя зовут?', ans: [], name: true }
+            ]
+          }
+        },
+        {
+          task: 'Скажи, что ты из России.',
+          full: 'Ответь на вопрос, откуда ты, и скажи, что приехал(а) из России.',
+          hint: 'Скажи: «Es esmu no Krievijas» — я из России.',
+          lv: 'Pastāsti, no kurienes tu esi.',
+          ruA2: 'Расскажи, откуда ты.',
+          lines: {
+            A0: [
+              { lv: 'No kurienes tu esi, {userName}?', ru: 'Откуда ты, {userName}?', ans: ['Es esmu no Krievijas.', 'Es esmu no Krievijas. Un tu?'] }
+            ],
+            A1: [
+              { lv: 'Un no kurienes tu esi, {userName}? Esmu dzirdējusi, ka tev ir akcents.', ru: 'А откуда ты, {userName}? Я слышала, у тебя есть акцент.', ans: ['Es esmu no Krievijas.', 'Es esmu no Krievijas. Un no kurienes tu esi?'] },
+              { lv: 'Tu runā latviski? No kurienes tu atbrauci?', ru: 'Ты говоришь по-латышски? Откуда ты приехал?', ans: ['Es esmu no Krievijas. Un tu?', 'Es atbraucu no Krievijas.'] }
+            ],
+            A2: [
+              { lv: 'No kurienes tu esi, {userName}? Tikai godīgi — es domāju, ka tu esi no Latvijas!', ru: 'Откуда ты, {userName}? Только честно — я думала, ты из Латвии!', ans: ['Es esmu no Krievijas, bet dzīvoju šeit.', 'Paldies! Es esmu no Krievijas.'] },
+              { lv: 'Tu tik labi runā latviski! Vai tu esi no Latvijas?', ru: 'Ты так хорошо говоришь по-латышски! Ты из Латвии?', ans: ['Nē, es esmu no Krievijas.', 'Paldies! Nē, es atbraucu no Krievijas.'] }
+            ]
+          }
+        },
+        {
+          task: 'Скажи, что ты программист.',
+          full: 'Скажи, что ты работаешь программистом.',
+          hint: 'Скажи: «Es esmu programmētājs» — я программист. Можно и так: «Es strādāju par programmētāju».',
+          lv: 'Pastāsti par savu darbu un atbildi uz Annas jautājumu.',
+          ruA2: 'Расскажи о своей работе и ответь на вопрос Анны.',
+          lines: {
+            A0: [
+              { lv: 'Ko tu strādā?', ru: 'Кем ты работаешь?', ans: ['Es esmu programmētājs.', 'Es strādāju par programmētāju.'] }
+            ],
+            A1: [
+              { lv: 'Ko tu strādā? Vai tev patīk tavs darbs?', ru: 'Кем ты работаешь? Тебе нравится твоя работа?', ans: ['Es esmu programmētājs. Jā, man patīk.', 'Es strādāju par programmētāju. Darbs man patīk.'] },
+              { lv: 'Ar ko tu nodarbojies?', ru: 'Чем ты занимаешься?', ans: ['Es esmu programmētājs.', 'Es strādāju par programmētāju.'] }
+            ],
+            A2: [
+              { lv: 'Ko tu strādā? Es ceru, ne skolotājs — man skolā bija grūti.', ru: 'Кем ты работаешь? Надеюсь, не учитель — мне в школе было трудно.', ans: ['Nē, es esmu programmētājs.', 'Es strādāju par programmētāju, nevis skolotāju.'] },
+              { lv: 'Ar ko tu nodarbojies? Vai tava profesija ir interesanta?', ru: 'Чем ты занимаешься? Твоя профессия интересная?', ans: ['Es esmu programmētājs. Jā, tā ir interesanta.', 'Es strādāju par programmētāju. Mana profesija ir interesanta.'] }
+            ]
+          }
+        },
+        {
+          task: 'Скажи, что учишь латышский язык.',
+          full: 'Скажи, что учишь латышский язык. Это короткий ответ о себе.',
+          hint: 'Скажи: «Es mācos latviešu valodu» — я учу латышский язык.',
+          lv: 'Pastāsti, kā un cik ilgi tu mācies latviešu valodu.',
+          ruA2: 'Расскажи, как и как долго ты учишь латышский язык.',
+          lines: {
+            A0: [
+              { lv: 'Vai tu runā latviski?', ru: 'Ты говоришь по-латышски?', ans: ['Es mācos latviešu valodu.', 'Mazliet. Es mācos latviešu valodu.'] }
+            ],
+            A1: [
+              { lv: 'Tu jau runā latviski! Vai tu to mācies?', ru: 'Ты уже говоришь по-латышски! Ты его учишь?', ans: ['Jā, es mācos latviešu valodu.', 'Jā, es mācos latviešu valodu katru dienu.'] },
+              { lv: 'Kāpēc tu mācies latviski?', ru: 'Почему ты учишь латышский?', ans: ['Es mācos latviešu valodu, jo dzīvoju Latvijā.', 'Tāpēc, ka man patīk Latvija. Es mācos latviešu valodu.'] }
+            ],
+            A2: [
+              { lv: 'Tu runā tik labi! Cik ilgi jau mācies latviešu valodu?', ru: 'Ты так хорошо говоришь! Как долго уже учишь латышский?', ans: ['Es mācos latviešu valodu jau gadu.', 'Es mācos latviešu valodu jau vairākus mēnešus.'] },
+              { lv: 'Vai tu mācies latviski vai varbūt tikai runā ar draugiem? Un cik ilgi tu to dari?', ru: 'Ты учишь латышский или, может быть, просто говоришь с друзьями? И как долго ты это делаешь?', ans: ['Es mācos latviešu valodu un arī runāju ar draugiem. Jau gadu.', 'Es mācos latviešu valodu jau vairākus mēnešus.'] }
+            ]
+          }
+        },
+        {
+          task: 'Скажи, что рад знакомству, и попрощайся.',
+          full: 'Скажи, что рад знакомству, и попрощайся.',
+          hint: 'Скажи: «Prieks iepazīties! Uz redzēšanos!» — приятно познакомиться! До свидания!',
+          lv: 'Pateicies par sarunu un atvadies.',
+          ruA2: 'Поблагодари за разговор и попрощайся.',
+          lines: {
+            A0: [
+              { lv: 'Prieks iepazīties, {userName}!', ru: 'Приятно познакомиться, {userName}!', ans: ['Prieks iepazīties! Uz redzēšanos!', 'Savstarpēji! Uz redzēšanos!'] }
+            ],
+            A1: [
+              { lv: 'Bija jauki ar tevi parunāt, {userName}!', ru: 'Было приятно с тобой поговорить, {userName}!', ans: ['Man arī! Prieks iepazīties! Uz redzēšanos!', 'Savstarpēji! Uz redzēšanos!'] },
+              { lv: 'Ceru, mēs vēl tiksimies!', ru: 'Надеюсь, мы ещё увидимся!', ans: ['Ceru gan! Uz redzēšanos!', 'Protams! Prieks iepazīties!'] }
+            ],
+            A2: [
+              { lv: 'Bija jauki! Tikai neaizmirsti — nākamreiz runāsim tikai latviski!', ru: 'Было здорово! Только не забудь — в следующий раз будем говорить только по-латышски!', ans: ['Noteikti! Uz redzēšanos!', 'Labi, es centīšos! Prieks iepazīties!'] },
+              { lv: 'Paldies par sarunu, {userName}! Varbūt vēl satiksimies.', ru: 'Спасибо за разговор, {userName}! Может, ещё встретимся.', ans: ['Ceru, ka satiksimies! Uz redzēšanos!', 'Protams! Prieks iepazīties!'] }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      id: 'daily',
+      title: 'Повседневные ситуации и помощь',
+      desc: 'Время, просьба повторить и аптека',
+      icon: 'help',
+      npc: 'Farmaceite',
+      npcRole: 'фармацевт',
+      place: 'Аптека',
+      steps: [
+        {
+          task: 'Спроси, который час.',
+          full: 'Спроси у фармацевта, который час. Начни с приветствия.',
+          hint: 'Спроси: «Cik ir pulkstenis?» — который час.',
+          lv: 'Noskaidro, cik ir pulkstenis, pat ja pulkstenis atpaliek.',
+          ruA2: 'Узнай, который час, даже если часы отстают.',
+          lines: {
+            A0: [
+              { lv: 'Labdien, {userName}! Vai varu palīdzēt?', ru: 'Здравствуйте, {userName}! Могу помочь?', ans: ['Labdien! Cik ir pulkstenis?', 'Sakiet, lūdzu, cik ir pulkstenis?'] }
+            ],
+            A1: [
+              { lv: 'Labdien, {userName}! Ko jums vajag?', ru: 'Здравствуйте, {userName}! Что вам нужно?', ans: ['Cik ir pulkstenis?', 'Vispirms sakiet, lūdzu, cik ir pulkstenis?'] },
+              { lv: 'Sveiki! Vai jūs kaut ko meklējat?', ru: 'Здравствуйте! Вы что-то ищете?', ans: ['Cik ir pulkstenis, lūdzu?', 'Vispirms — cik ir pulkstenis?'] }
+            ],
+            A2: [
+              { lv: 'Labdien, {userName}! Ak, man telefons ir beidzies. Jūs gribējāt jautāt laiku?', ru: 'Здравствуйте, {userName}! Ах, у меня телефон разрядился. Вы хотели спросить время?', ans: ['Jā, cik ir pulkstenis?', 'Jā, lūdzu, cik ir pulkstenis?'] },
+              { lv: 'Labdien! Pulkstenis pie sienas ir aizmugurē, bet tas atpaliek par piecām minūtēm. Vai jūs steidzaties?', ru: 'Здравствуйте! Часы на стене сзади, но они отстают на пять минут. Вы спешите?', ans: ['Cik ir pulkstenis? Man ir svarīgi zināt.', 'Jā, cik ir īstais laiks?'] }
+            ]
+          }
+        },
+        {
+          task: 'Попроси повторить, потому что ты не расслышал(а).',
+          full: 'Попроси повторить: ты не расслышал(а), что тебе сказали. Будь вежлив(а).',
+          hint: 'Скажи: «Atvainojiet, vai varat atkārtot?» — извините, можете повторить?',
+          lv: 'Palūdz, lai farmaceite atkārto teikto.',
+          ruA2: 'Попроси фармацевта повторить сказанное.',
+          lines: {
+            A0: [
+              { lv: 'Jūs gribējāt ko jautāt?', ru: 'Вы хотели что-то спросить?', ans: ['Atvainojiet, vai varat atkārtot?', 'Lūdzu, atkārtojiet vēlreiz.'] }
+            ],
+            A1: [
+              { lv: 'Es teicu, ka aptieka atrodas aiz stūra. Vai jūs to dzirdējāt?', ru: 'Я сказала, что аптека за углом. Вы это услышали?', ans: ['Atvainojiet, vai varat atkārtot?', 'Nē, lūdzu, atkārtojiet!'] },
+              { lv: 'Vai jūs runājat par laiku? Es teicu, ka ir pusdienlaiks.', ru: 'Вы говорите о времени? Я сказала, что полдень.', ans: ['Atvainojiet, vai varat atkārtot?', 'Piedodiet, es nedzirdēju. Atkārtojiet, lūdzu.'] }
+            ],
+            A2: [
+              { lv: 'Es teicu: «Zāles ir otrajā plauktā, aiz sīrupiem.» Vai jūs klausījāties?', ru: 'Я сказала: «Лекарство на второй полке, за сиропами». Вы слушали?', ans: ['Atvainojiet, es nesapratu. Vai varat atkārtot lēnāk?', 'Piedodiet, vai varat atkārtot, lūdzu?'] },
+              { lv: 'Es to pateicu tikai vienreiz. Vai jums vajag, lai es atkārtoju?', ru: 'Я сказала это только один раз. Вам нужно, чтобы я повторила?', ans: ['Jā, lūdzu, atkārtojiet!', 'Jā, atvainojiet, es nedzirdēju.'] }
+            ]
+          }
+        },
+        {
+          task: 'Скажи, что у тебя простуда, и попроси лекарство.',
+          full: 'Скажи, что у тебя простуда, и попроси подходящее лекарство.',
+          hint: 'Скажи: «Man ir saaukstēšanās. Vai ir kādas zāles?» — у меня простуда. Есть ли какое-нибудь лекарство?',
+          lv: 'Pastāsti, kas tev kait, un palūdz piemērotas zāles.',
+          ruA2: 'Расскажи, что тебя беспокоит, и попроси подходящее лекарство.',
+          lines: {
+            A0: [
+              { lv: 'Kas jums kait?', ru: 'Что вас беспокоит?', ans: ['Man ir saaukstēšanās. Vai ir kādas zāles?', 'Man ir saaukstēšanās. Lūdzu, dodiet zāles.'] }
+            ],
+            A1: [
+              { lv: 'Kādi simptomi jums ir?', ru: 'Какие у вас симптомы?', ans: ['Man ir iesnas un klepus. Vai ir kādas zāles?', 'Man ir saaukstēšanās. Vai varat ieteikt zāles?'] },
+              { lv: 'Vai jums ir temperatūra?', ru: 'У вас есть температура?', ans: ['Nē, tikai iesnas. Vai ir kādas zāles?', 'Man ir saaukstēšanās. Lūdzu, iesakiet kaut ko.'] }
+            ],
+            A2: [
+              { lv: 'Zāles pret saaukstēšanos ir, bet tās izraisa miegainību. Vai varat lietot tādas?', ru: 'Лекарство от простуды есть, но оно вызывает сонливость. Можете принимать такое?', ans: ['Jā, varu. Man galvenais, lai paliek labāk.', 'Labāk tad kaut ko citu, ja iespējams.'] },
+              { lv: 'Zāles pret saaukstēšanos beigušās, ir tikai pret klepu. Vai tas der?', ru: 'Лекарство от простуды закончилось, есть только от кашля. Подойдёт?', ans: ['Man ir iesnas, nevis klepus. Vai ir kaut kas cits?', 'Der arī pret klepu, lūdzu.'] }
+            ]
+          }
+        },
+        {
+          task: 'Спроси, как принимать лекарство.',
+          full: 'Спроси, как принимать лекарство.',
+          hint: 'Спроси: «Kā lietot zāles?» — как принимать лекарство?',
+          lv: 'Noskaidro, kā lietot zāles.',
+          ruA2: 'Уточни, как принимать лекарство.',
+          lines: {
+            A0: [
+              { lv: 'Lietojiet šīs zāles divas reizes dienā.', ru: 'Принимайте это лекарство два раза в день.', ans: ['Kā lietot zāles?', 'Paldies. Kā tās lietot?'] }
+            ],
+            A1: [
+              { lv: 'Šīs zāles lietojiet divas reizes dienā pēc ēšanas. Vai sapratāt?', ru: 'Принимайте это лекарство два раза в день после еды. Поняли?', ans: ['Jā, paldies. Kā lietot zāles?', 'Jā. Vai tās lietot pēc ēšanas?'] },
+              { lv: 'Vai jums jau ir bijušas šādas zāles?', ru: 'У вас уже были такие лекарства?', ans: ['Nē. Kā tās lietot?', 'Nē, pirmo reizi. Lūdzu, pasakiet, kā lietot.'] }
+            ],
+            A2: [
+              { lv: 'Lietojiet vienu tableti no rīta, bet, ja galva sāp, varat ņemt vēl vienu. Vai tas ir skaidrs?', ru: 'Принимайте одну таблетку утром, но если болит голова, можете взять ещё одну. Это понятно?', ans: ['Jā, skaidrs. Vai var lietot kopā ar ēdienu?', 'Jā, paldies. Cik tablešu dienā?'] },
+              { lv: 'Šīs zāles jālieto pēc ēšanas, nevis tukšā dūšā. Vai jums viss skaidrs?', ru: 'Это лекарство нужно принимать после еды, а не натощак. Вам всё ясно?', ans: ['Jā. Vai var lietot kopā ar kafiju?', 'Jā, paldies. Cik reizes dienā?'] }
+            ]
+          }
+        },
+        {
+          task: 'Поблагодари фармацевта и попрощайся.',
+          full: 'Поблагодари фармацевта и попрощайся.',
+          hint: 'Скажи: «Paldies! Uz redzēšanos!» — спасибо! До свидания!',
+          lv: 'Pateicies farmaceitei un atvadies.',
+          ruA2: 'Поблагодари фармацевта и попрощайся.',
+          lines: {
+            A0: [
+              { lv: 'Lūdzu, jūsu zāles.', ru: 'Пожалуйста, ваши лекарства.', ans: ['Paldies! Uz redzēšanos!', 'Liels paldies! Uz redzēšanos!'] }
+            ],
+            A1: [
+              { lv: 'Vai jums vēl kaut ko vajag?', ru: 'Вам нужно ещё что-нибудь?', ans: ['Nē, paldies. Uz redzēšanos!', 'Nē, tas viss. Paldies!'] },
+              { lv: 'Lūdzu, jūsu zāles. Vai jums ir karte?', ru: 'Пожалуйста, ваши лекарства. У вас есть карта?', ans: ['Jā, lūdzu. Paldies! Uz redzēšanos!', 'Jā, man ir karte. Paldies!'] }
+            ],
+            A2: [
+              { lv: 'Lūdzu, jūsu zāles. Tikai atcerieties: ja pēc trim dienām nepaliek labāk, noteikti atnāciet vēlreiz.', ru: 'Пожалуйста, ваши лекарства. Только помните: если через три дня не станет лучше, обязательно приходите снова.', ans: ['Labi, paldies! Uz redzēšanos!', 'Paldies, es atcerēšos. Uz redzēšanos!'] },
+              { lv: 'Lūdzu! Un atvainojiet par rindu — šodien daudz slimnieku.', ru: 'Пожалуйста! И извините за очередь — сегодня много больных.', ans: ['Nekas, paldies! Uz redzēšanos!', 'Nebija tik traki. Paldies par palīdzību!'] }
+            ]
+          }
+        }
+      ]
+    }
+  ];
+
+  let missionSession = null;
+  let missionLevelChoice = null;
+
+  function missionLevelMeta(level) {
+    return MISSION_LEVEL_META[normalizeLevel(level)] || MISSION_LEVEL_META.A0;
+  }
+
+  function missionById(id) {
+    const key = String(id || '');
+    for (let i = 0; i < LIFE_MISSIONS.length; i++) {
+      if (LIFE_MISSIONS[i].id === key) return LIFE_MISSIONS[i];
+    }
+    return null;
+  }
+
+  function normalizeUserName(value) {
+    const cleaned = String(value == null ? '' : value)
+      .replace(/\s+/g, ' ')
+      .replace(/^[\s"'«»„“”]+|[\s"'«»„“”]+$/g, '')
+      .replace(/[.,!?;:]+$/g, '')
+      .trim();
+    if (!cleaned) return '';
+    const plain = stripDiacritics(cleaned.toLowerCase());
+    if (!/^[a-z][a-z' -]{1,39}$/.test(plain)) return '';
+    if (cleaned.split(' ').length > 3) return '';
+    return cleaned.slice(0, 40);
+  }
+
+  function missionExtractUserName(raw) {
+    const cleaned = String(raw == null ? '' : raw)
+      .replace(/\s+/g, ' ')
+      .replace(/[.!?;:]+$/g, '')
+      .trim();
+    const match = cleaned.match(/^(?:mani sauc|mans vārds ir|mans vards ir|es esmu)\s+(.+)$/i);
+    if (!match) return '';
+    return normalizeUserName(match[1]);
+  }
+
+  // Подставляет сохранённое имя в реплики собеседника. Если имя не задано,
+  // аккуратно убирает обращение вместе с запятой, не ломая пунктуацию.
+  function missionPersonalize(text) {
+    const raw = String(text == null ? '' : text);
+    if (raw.indexOf('{userName}') === -1) return raw;
+    const name = normalizeUserName(state.userName);
+    if (!name) {
+      return raw
+        .replace(/\s*,\s*\{userName\}/g, '')
+        .replace(/\{userName\}\s*,\s*/g, '')
+        .replace(/\s*\{userName\}/g, '')
+        .replace(/\s+([,.!?;:])/g, '$1')
+        .replace(/\s{2,}/g, ' ')
+        .trim();
+    }
+    return raw.replace(/\{userName\}/g, name);
+  }
+
+  function missionResolvedLevel() {
+    const auto = computeRealLevel().level;
+    const manual = LEVELS.indexOf(missionLevelChoice) !== -1 ? missionLevelChoice : null;
+    return { auto: auto, manual: manual, level: manual || auto };
+  }
+
+  function missionPickLine(step, level) {
+    const list = step && step.lines && Array.isArray(step.lines[level]) && step.lines[level].length
+      ? step.lines[level]
+      : (step && step.lines && step.lines.A0) || [];
+    if (!list.length) return null;
+    return list[Math.floor(Math.random() * list.length)];
+  }
+
+  function missionCurrentLine() {
+    if (!missionSession) return null;
+    return missionSession.lines[missionSession.stepIndex] || null;
+  }
+
+  function missionCheckAnswer(raw, line) {
+    const miss = { correct: false, exact: false, synonym: false, variant: false, typo: false, approx: false };
+    if (!line) return Object.assign({}, miss, { expected: '' });
+    if (line.name) {
+      const extracted = missionExtractUserName(raw);
+      const ok = !!extracted;
+      return Object.assign({}, miss, {
+        correct: ok,
+        variant: ok,
+        expected: 'Mani sauc ...',
+        userName: extracted
+      });
+    }
+    const answers = Array.isArray(line.ans) ? line.ans : [];
+    let first = null;
+    let close = null;
+    for (let i = 0; i < answers.length; i++) {
+      const result = checkTyped(raw, answers[i]);
+      if (result.correct) return Object.assign({}, result, { expected: answers[i] });
+      if (result.close && !close) close = result;
+      if (!first) first = result;
+    }
+    return Object.assign({}, close || first || miss, { expected: answers[0] || '' });
+  }
+
+  function missionSpeakCurrent(rateOverride) {
+    if (!missionSession) return;
+    const line = missionCurrentLine();
+    if (!line) return;
+    const rate = rateOverride != null ? rateOverride : missionLevelMeta(missionSession.level).rate;
+    speak(missionPersonalize(line.lv), rate);
+  }
+
+  function startMission(missionId) {
+    const mission = missionById(missionId);
+    if (!mission) {
+      toast('Миссия не найдена');
+      return;
+    }
+    const resolved = missionResolvedLevel();
+    const lines = mission.steps.map(function (step) { return missionPickLine(step, resolved.level); });
+    if (lines.some(function (line) { return !line; })) {
+      toast('Не удалось собрать миссию — попробуй ещё раз');
+      return;
+    }
+    missionSession = {
+      missionId: mission.id,
+      level: resolved.level,
+      autoLevel: resolved.auto,
+      lines: lines,
+      stepIndex: 0,
+      stage: 'listen',
+      typed: '',
+      helpShown: false,
+      helpUsedCurrent: false,
+      helpCount: 0,
+      mistakes: 0,
+      wrongFlash: '',
+      closeFlash: '',
+      history: []
+    };
+    renderMissionSession();
+    missionSpeakCurrent();
+  }
+
+  function viewMissionsHub() {
+    const info = computeRealLevel();
+    const resolved = missionResolvedLevel();
+    const meta = missionLevelMeta(resolved.level);
+    const manual = !!resolved.manual;
+    const switches = [
+      { key: 'auto', title: 'Авто · ' + info.level, small: 'по реальному уровню', active: !manual }
+    ].concat(LEVELS.map(function (level) {
+      const item = missionLevelMeta(level);
+      return { key: level, title: level, small: item.label + ' · ' + item.rateLabel, active: manual && resolved.level === level };
+    })).map(function (item) {
+      return '<button class="mission-level-btn' + (item.active ? ' active' : '') + '" type="button" data-mission-level="' + item.key + '" aria-pressed="' + (item.active ? 'true' : 'false') + '">' +
+        '<b>' + esc(item.title) + '</b><small>' + esc(item.small) + '</small>' +
+      '</button>';
+    }).join('');
+
+    const cards = LIFE_MISSIONS.map(function (mission, index) {
+      const steps = mission.steps.length;
+      return '<button class="mission-card" type="button" data-start-mission="' + esc(mission.id) + '">' +
+        '<span class="mission-card-icon" aria-hidden="true">' + uiIcon(mission.icon) + '</span>' +
+        '<span class="mission-card-body">' +
+          '<span class="mission-card-kicker">Миссия ' + pad(index + 1) + ' · ' + steps + ' ' + pluralRu(steps, ['шаг', 'шага', 'шагов']) + '</span>' +
+          '<span class="mission-card-title">' + esc(mission.title) + '</span>' +
+          '<span class="mission-card-desc">' + esc(mission.desc) + '</span>' +
+          '<span class="mission-card-meta">' +
+            '<span class="level-pill level-pill-' + resolved.level.toLowerCase() + '">' + esc(resolved.level) + '</span>' +
+            '<span>темп ' + esc(meta.rateLabel) + '</span>' +
+            '<span>' + esc(mission.place) + '</span>' +
+          '</span>' +
+        '</span>' +
+        '<span class="mission-card-go" aria-hidden="true">' + uiIcon('arrowRight') + '</span>' +
+      '</button>';
+    }).join('');
+
+    const totalSteps = LIFE_MISSIONS.reduce(function (sum, mission) { return sum + mission.steps.length; }, 0);
+    return '<section class="mission-run mission-hub">' +
+      '<section class="mission-hub-hero">' +
+        '<div class="mission-hub-copy">' +
+          '<div class="card-kicker">Адаптивные аудио-миссии</div>' +
+          '<h1>Аудио-миссии</h1>' +
+          '<p class="page-sub">Шесть жизненных сценариев: слушай собеседника, отвечай по-латышски и открывай текст только после ответа. Реплики и задания подстраиваются под твой уровень.</p>' +
+          '<div class="mission-hub-level-line">' +
+            '<span class="mission-level-dot" aria-hidden="true"></span>' +
+            '<span>' + (manual ? 'Сложность выбрана вручную: ' : 'Адаптировано под твой уровень: ') + '<b>' + esc(resolved.level) + '</b></span>' +
+            '<span class="mission-hub-level-meta">' + esc(meta.label) + ' · ' + esc(meta.rateLabel) + '</span>' +
+          '</div>' +
+        '</div>' +
+        '<span class="mission-hub-icon" aria-hidden="true">' + uiIcon('headphones') + '</span>' +
+      '</section>' +
+      '<section class="card mission-level-card">' +
+        '<div class="mission-level-head">' +
+          '<div><div class="card-kicker">Сложность</div><h2>Подстройка под тебя</h2></div>' +
+          '<span class="mission-level-mode">' + (manual ? 'Ручной выбор' : 'Авто') + '</span>' +
+        '</div>' +
+        '<div class="mission-level-switch" role="group" aria-label="Сложность миссий">' + switches + '</div>' +
+        '<p class="mission-level-desc">' + esc(meta.desc) + '</p>' +
+        '<p class="mission-level-note">Твой реальный уровень: <b>' + esc(info.level) + '</b>. Ручной выбор действует только в этом тренажёре и не меняет прогресс.</p>' +
+      '</section>' +
+      '<section class="card mission-level-card">' +
+        '<div class="mission-level-head">' +
+          '<div><div class="card-kicker">Профиль</div><h2>Твоё имя на латышском</h2></div>' +
+          '<span class="mission-level-mode">' + (state.userName ? esc(state.userName) : 'не задано') + '</span>' +
+        '</div>' +
+        '<form class="type-form" id="missionNameForm" autocomplete="off">' +
+          '<input class="type-input" id="missionUserName" type="text" lang="lv" maxlength="40" placeholder="например: Vlads" spellcheck="false" autocapitalize="off" autocomplete="off" value="' + esc(state.userName || '') + '" aria-label="Твоё имя на латышском">' +
+          '<div class="type-actions">' +
+            '<button class="btn btn-secondary btn-small" type="submit">Сохранить имя</button>' +
+          '</div>' +
+        '</form>' +
+        '<p class="mission-level-note">Имя подставляется в реплики собеседника. Если поле пустое, обращения просто не будет.</p>' +
+      '</section>' +
+      '<div class="section-head mission-section-head">' +
+        '<h2>Выбери миссию</h2>' +
+        '<span class="muted small">' + LIFE_MISSIONS.length + ' сценариев · ' + totalSteps + ' ' + pluralRu(totalSteps, ['шаг', 'шага', 'шагов']) + '</span>' +
+      '</div>' +
+      '<div class="mission-grid">' + cards + '</div>' +
+      '<p class="mission-hub-foot">Собеседник говорит автоматически. Повтори реплику или включи 0.75x, если нужно. «Подсказка» открывает готовую конструкцию, «Показать текст» — всю реплику; и то и другое засчитывается как подсказка.</p>' +
+    '</section>';
+  }
+
+  function bindMissionHubEvents() {
+    const nameForm = document.getElementById('missionNameForm');
+    if (nameForm) {
+      nameForm.addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        const field = document.getElementById('missionUserName');
+        const raw = field ? field.value : '';
+        const cleaned = normalizeUserName(raw);
+        if (raw.trim() && !cleaned) {
+          toast('Имя должно состоять из букв: можно использовать пробел или дефис');
+          if (field) field.focus();
+          return;
+        }
+        const changed = (state.userName || '') !== cleaned;
+        state.userName = cleaned;
+        if (changed) saveState();
+        toast(cleaned ? 'Имя сохранено: ' + cleaned : 'Имя очищено');
+        renderMissionsHome();
+      });
+      const nameField = document.getElementById('missionUserName');
+      if (nameField) {
+        nameField.addEventListener('change', function () {
+          if (nameField.value.trim() && !normalizeUserName(nameField.value)) return;
+          const cleaned = normalizeUserName(nameField.value);
+          if ((state.userName || '') !== cleaned) {
+            state.userName = cleaned;
+            saveState();
+          }
+        });
+      }
+    }
+    document.querySelectorAll('[data-mission-level]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        const value = btn.getAttribute('data-mission-level') || 'auto';
+        missionLevelChoice = value === 'auto' ? null : normalizeLevel(value);
+        renderMissionsHome();
+      });
+    });
+    document.querySelectorAll('[data-start-mission]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        startMission(btn.getAttribute('data-start-mission') || '');
+      });
+    });
+  }
+
+  function renderMissionsHome() {
+    const app = document.getElementById('app');
+    if (!app) return;
+    hideWordInfo();
+    missionSession = null;
+    app.innerHTML = viewMissionsHub();
+    bindMissionHubEvents();
+  }
+
+  function missionHistoryHtml(session, mission, meta) {
+    return session.history.map(function (item) {
+      const helped = item.helped ? '<span class="mission-helped-chip">с подсказкой</span>' : '';
+      const npcLv = missionPersonalize(item.lv);
+      const npcRu = missionPersonalize(item.ru);
+      return '<div class="mission-msg npc">' +
+          '<span class="mission-avatar" aria-hidden="true">' + uiIcon(mission.icon) + '</span>' +
+          '<div class="mission-bubble">' +
+            '<div class="mission-bubble-role">' + esc(mission.npc) + helped + '</div>' +
+            '<div class="mission-bubble-lv">' + lvPhraseHtml(npcLv) + '</div>' +
+            '<div class="mission-bubble-ru">' + esc(npcRu) + '</div>' +
+            '<button class="speak-btn mission-bubble-speak" type="button" data-speak="' + esc(npcLv) + '" data-rate="' + meta.rate + '" aria-label="Прослушать реплику">' + uiIcon('volume') + '</button>' +
+          '</div>' +
+        '</div>' +
+        '<div class="mission-msg user">' +
+          '<span class="mission-avatar mission-avatar-user" aria-hidden="true">' + uiIcon('user') + '</span>' +
+          '<div class="mission-bubble">' +
+            '<div class="mission-bubble-role">Ты</div>' +
+            '<div class="mission-bubble-lv">' + lvPhraseHtml(item.answer) + '</div>' +
+          '</div>' +
+        '</div>';
+    }).join('');
+  }
+
+  function missionAudioHtml(session, mission, line) {
+    const wave = '<span class="mission-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>';
+    const npcLv = missionPersonalize(line.lv);
+    const npcRu = missionPersonalize(line.ru);
+    const revealed = session.helpShown
+      ? '<div class="mission-audio-text">' +
+          '<div class="mission-bubble-lv">' + lvPhraseHtml(npcLv) + '</div>' +
+          '<div class="mission-bubble-ru">' + esc(npcRu) + '</div>' +
+        '</div>'
+      : '';
+    return '<div class="mission-msg npc">' +
+      '<span class="mission-avatar" aria-hidden="true">' + uiIcon(mission.icon) + '</span>' +
+      '<div class="mission-audio">' +
+        '<div class="mission-audio-top">' + wave +
+          '<div class="mission-audio-copy">' +
+            '<b>' + (session.helpShown ? 'Текст реплики открыт' : 'Реплика собеседника') + '</b>' +
+            '<span>' + (session.helpShown ? 'Подсказка засчитана. Ответ всё ещё за тобой.' : 'Текст скрыт — сначала послушай') + '</span>' +
+          '</div>' +
+        '</div>' +
+        revealed +
+        '<div class="mission-audio-controls">' +
+          '<button class="btn btn-secondary btn-small mission-audio-btn" id="missionRepeatBtn" type="button">' + uiIcon('volume') + 'Повторить</button>' +
+          '<button class="btn btn-ghost btn-small mission-audio-btn" id="missionSlowBtn" type="button">Медленнее 0.75x</button>' +
+          '<button class="btn btn-ghost btn-small mission-audio-btn" id="missionShowTextBtn" type="button" aria-expanded="' + (session.helpShown ? 'true' : 'false') + '">' + uiIcon('eye') + (session.helpShown ? 'Скрыть текст' : 'Показать текст') + '</button>' +
+        '</div>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function missionTaskHtml(session, step) {
+    const level = session.level;
+    let taskBlock;
+    if (level === 'A0') {
+      taskBlock = '<div class="mission-task-label">Подробная задача · A0</div>' +
+        '<p class="mission-task-text mission-task-text-a0">' + esc(step.full) + '</p>';
+    } else if (level === 'A1') {
+      taskBlock = '<div class="mission-task-label">Задание · A1</div>' +
+        '<p class="mission-task-text">' + esc(step.task) + '</p>';
+    } else {
+      taskBlock = '<div class="mission-task-label">Uzdevums · A2</div>' +
+        '<p class="mission-task-text mission-task-text-lv">' + esc(step.lv) + '</p>' +
+        '<details class="mission-safety">' +
+          '<summary>' + uiIcon('shield') + '<span>Перевод задания · страховка</span></summary>' +
+          '<p>' + esc(step.ruA2) + '</p>' +
+        '</details>';
+    }
+    const hintBlock = step.hint
+      ? '<details class="mission-safety mission-hint-details" id="missionHintDetails">' +
+          '<summary>' + uiIcon('hint') + '<span>Подсказка</span></summary>' +
+          '<p>' + esc(step.hint) + '</p>' +
+        '</details>'
+      : '';
+    const error = session.wrongFlash
+      ? '<p class="mission-error" id="missionError" role="alert">' + esc(session.wrongFlash) + '</p>'
+      : '';
+    const closeNotice = session.closeFlash ? closeTypoNoticeHtml(session.closeFlash) : '';
+    const placeholder = level === 'A2' ? 'Raksti atbildi latviski…' : 'Напиши ответ по-латышски…';
+    return '<section class="card mission-task-card">' +
+      '<div class="mission-task-head">' +
+        '<div class="card-kicker">Твой ход</div>' +
+        '<span class="level-pill level-pill-' + level.toLowerCase() + '">' + level + '</span>' +
+      '</div>' +
+      taskBlock +
+      hintBlock +
+      closeNotice +
+      error +
+      '<form class="mission-answer-form" id="missionForm" autocomplete="off">' +
+        '<label class="mission-input-label" for="missionInput">Твой ответ</label>' +
+        '<input class="type-input mission-input" id="missionInput" type="text" lang="lv" placeholder="' + placeholder + '" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" enterkeyhint="send" value="' + esc(session.typed) + '">' +
+        '<div class="mission-keyboard-head">' +
+          '<span>Латышская клавиатура · 33 буквы</span>' +
+          '<span>Диакритика и синонимы проверяются автоматически</span>' +
+        '</div>' +
+        '<div class="letters" aria-label="Латышская клавиатура из 33 букв">' + letterButtonsHtml('missionInput', false) + '</div>' +
+        '<div class="type-actions mission-form-actions">' +
+          '<button class="btn btn-primary" id="missionCheckBtn" type="submit">Проверить ответ</button>' +
+          '<button class="btn btn-ghost btn-small" id="missionClearBtn" type="button">Очистить</button>' +
+        '</div>' +
+      '</form>' +
+    '</section>';
+  }
+
+  function viewMissionSession(mission, session) {
+    const meta = missionLevelMeta(session.level);
+    const line = session.lines[session.stepIndex] || null;
+    const total = mission.steps.length;
+    const doneCount = session.stage === 'done' ? session.stepIndex + 1 : session.stepIndex;
+    const pct = Math.max(0, Math.min(100, Math.round((doneCount / total) * 100)));
+    const currentHtml = session.stage === 'listen' && line
+      ? missionAudioHtml(session, mission, line)
+      : '';
+    let afterHtml = '';
+    if (session.stage === 'listen' && line) {
+      afterHtml = missionTaskHtml(session, mission.steps[session.stepIndex]);
+    } else if (session.stage === 'done') {
+      const isLast = session.stepIndex >= total - 1;
+      afterHtml = '<section class="card mission-task-card mission-reveal-card">' +
+        '<div class="mission-success-line">' +
+          '<span class="mission-success-icon" aria-hidden="true">' + uiIcon('check') + '</span>' +
+          '<div><b>Реплика расшифрована</b><span>Нажимай на латышские слова в реплике — покажем перевод и произношение.</span></div>' +
+        '</div>' +
+        '<button class="btn btn-primary btn-big mission-next-btn" id="missionNextBtn" type="button">' +
+          (isLast ? 'Завершить миссию' : 'Следующая реплика') + ' ' + uiIcon('arrowRight') +
+        '</button>' +
+      '</section>';
+    }
+    return '<section class="mission-run">' +
+      '<div class="mission-run-top">' +
+        '<button class="mission-back" id="missionBackBtn" type="button">← Все миссии</button>' +
+        '<span class="mission-level-chip"><span class="mission-level-dot" aria-hidden="true"></span>' + esc(session.level) + ' · ' + esc(meta.label) + ' · ' + esc(meta.rateLabel) + '</span>' +
+      '</div>' +
+      '<div class="mission-run-head">' +
+        '<span class="mission-run-icon" aria-hidden="true">' + uiIcon(mission.icon) + '</span>' +
+        '<div>' +
+          '<div class="card-kicker">' + esc(mission.place) + '</div>' +
+          '<h1>' + esc(mission.title) + '</h1>' +
+          '<p class="page-sub">' + esc(mission.desc) + '</p>' +
+        '</div>' +
+      '</div>' +
+      '<div class="mission-run-progress">' +
+        '<div class="bar"><span class="bar-fill" style="width:' + pct + '%"></span></div>' +
+        '<span>Шаг ' + (session.stepIndex + 1) + ' из ' + total + '</span>' +
+      '</div>' +
+      '<div class="mission-run-meta">' +
+        '<span class="mission-mini-chip" id="missionHelpCount">' + uiIcon('hint') + 'Подсказки: ' + session.helpCount + '</span>' +
+        '<span class="mission-mini-chip">' + uiIcon('target') + 'Ошибки: ' + session.mistakes + '</span>' +
+      '</div>' +
+      '<section class="card mission-thread-card">' +
+        '<div class="mission-thread">' + missionHistoryHtml(session, mission, meta) + currentHtml + '</div>' +
+      '</section>' +
+      afterHtml +
+    '</section>';
+  }
+
+  function viewMissionComplete(mission, session) {
+    const meta = missionLevelMeta(session.level);
+    const total = session.history.length;
+    const helped = session.history.filter(function (item) { return !!item.helped; }).length;
+    const clean = Math.max(0, total - helped);
+    return '<section class="mission-run">' +
+      '<section class="card mission-complete">' +
+        '<span class="mission-complete-icon" aria-hidden="true">' + uiIcon('check') + '</span>' +
+        '<div class="card-kicker">' + esc(mission.title) + '</div>' +
+        '<h1>Миссия пройдена!</h1>' +
+        '<p class="page-sub">Ты провёл(а) диалог с ' + esc(mission.npc) + ' целиком: слушал(а), отвечал(а) и разбирал(а) реплики.</p>' +
+        '<div class="mission-complete-level"><span class="level-pill level-pill-' + session.level.toLowerCase() + '">' + esc(session.level) + '</span> ' + esc(meta.label) + ' · темп ' + esc(meta.rateLabel) + '</div>' +
+        '<div class="done-stats mission-complete-stats">' +
+          '<div><b>' + total + '</b><span>реплик</span></div>' +
+          '<div><b>' + clean + '</b><span>без подсказок</span></div>' +
+          '<div><b>' + session.mistakes + '</b><span>' + pluralRu(session.mistakes, ['ошибка', 'ошибки', 'ошибок']) + '</span></div>' +
+        '</div>' +
+        '<div class="trainee-result-actions">' +
+          '<button class="btn btn-primary" id="missionRetryBtn" type="button">Пройти ещё раз</button>' +
+          '<button class="btn btn-secondary" id="missionAnotherBtn" type="button">Другая миссия</button>' +
+          '<a class="btn btn-ghost" href="#/home">На главную</a>' +
+        '</div>' +
+      '</section>' +
+    '</section>';
+  }
+
+  function renderMissionSession() {
+    const app = document.getElementById('app');
+    if (!app) return;
+    const session = missionSession;
+    if (!session) {
+      renderMissionsHome();
+      return;
+    }
+    const mission = missionById(session.missionId);
+    if (!mission) {
+      renderMissionsHome();
+      return;
+    }
+    hideWordInfo();
+    app.innerHTML = session.stage === 'complete' ? viewMissionComplete(mission, session) : viewMissionSession(mission, session);
+    bindMissionSessionEvents();
+  }
+
+  function syncMissionTyped() {
+    if (!missionSession) return;
+    const input = document.getElementById('missionInput');
+    if (input) missionSession.typed = input.value;
+  }
+
+  function clearMissionFlash() {
+    if (!missionSession || !missionSession.wrongFlash) return;
+    missionSession.wrongFlash = '';
+    const error = document.getElementById('missionError');
+    if (error) error.remove();
+  }
+
+  function submitMissionAnswer() {
+    const session = missionSession;
+    if (!session || session.stage !== 'listen') return;
+    const input = document.getElementById('missionInput');
+    const raw = input ? input.value : (session.typed || '');
+    const line = session.lines[session.stepIndex];
+    if (!line) return;
+    if (!String(raw).trim()) {
+      session.typed = raw;
+      session.wrongFlash = 'Напиши ответ по-латышски — хотя бы одно слово.';
+      renderMissionSession();
+      return;
+    }
+    const result = missionCheckAnswer(raw, line);
+    if (result.close) {
+      session.typed = raw;
+      session.closeFlash = 'Проверь написание и попробуй ещё раз.';
+      session.wrongFlash = '';
+      renderMissionSession();
+      return;
+    }
+    session.closeFlash = '';
+    if (!result.correct) {
+      session.mistakes += 1;
+      session.typed = raw;
+      session.wrongFlash = 'Пока не то. Послушай ещё раз или открой текст — подсказка засчитается.';
+      playSfx('wrong');
+      renderMissionSession();
+      return;
+    }
+    if (line.name && result.userName) {
+      const savedName = normalizeUserName(result.userName);
+      if (savedName && state.userName !== savedName) {
+        state.userName = savedName;
+        saveState();
+        toast('Имя сохранено: ' + savedName);
+      }
+    }
+    session.history.push({
+      lv: line.lv,
+      ru: line.ru,
+      answer: String(raw).trim(),
+      helped: !!session.helpUsedCurrent
+    });
+    session.stage = 'done';
+    session.typed = '';
+    session.helpShown = false;
+    session.wrongFlash = '';
+    playSfx('correct');
+    renderMissionSession();
+  }
+
+  function advanceMission() {
+    const session = missionSession;
+    if (!session || session.stage !== 'done') return;
+    const mission = missionById(session.missionId);
+    if (!mission) return;
+    if (session.stepIndex >= mission.steps.length - 1) {
+      session.stage = 'complete';
+      playSfx('fanfare');
+      celebrate();
+      renderMissionSession();
+      window.scrollTo(0, 0);
+      return;
+    }
+    session.stepIndex += 1;
+    session.stage = 'listen';
+    session.typed = '';
+    session.helpShown = false;
+    session.helpUsedCurrent = false;
+    session.wrongFlash = '';
+    renderMissionSession();
+    window.scrollTo(0, 0);
+    missionSpeakCurrent();
+  }
+
+  function bindMissionSessionEvents() {
+    const session = missionSession;
+    if (!session) return;
+
+    const backBtn = document.getElementById('missionBackBtn');
+    if (backBtn) {
+      backBtn.addEventListener('click', function () {
+        renderMissionsHome();
+        window.scrollTo(0, 0);
+      });
+    }
+
+    const repeatBtn = document.getElementById('missionRepeatBtn');
+    if (repeatBtn) repeatBtn.addEventListener('click', function () { missionSpeakCurrent(); });
+    const slowBtn = document.getElementById('missionSlowBtn');
+    if (slowBtn) slowBtn.addEventListener('click', function () { missionSpeakCurrent(0.75); });
+
+    const showTextBtn = document.getElementById('missionShowTextBtn');
+    if (showTextBtn) {
+      showTextBtn.addEventListener('click', function () {
+        syncMissionTyped();
+        if (!session.helpShown) {
+          session.helpShown = true;
+          if (!session.helpUsedCurrent) {
+            session.helpUsedCurrent = true;
+            session.helpCount += 1;
+          }
+        } else {
+          session.helpShown = false;
+        }
+        renderMissionSession();
+      });
+    }
+    const hintDetails = document.getElementById('missionHintDetails');
+    if (hintDetails) {
+      hintDetails.addEventListener('toggle', function () {
+        if (!hintDetails.open || session.helpUsedCurrent) return;
+        session.helpUsedCurrent = true;
+        session.helpCount += 1;
+        const countEl = document.getElementById('missionHelpCount');
+        if (countEl) countEl.innerHTML = uiIcon('hint') + 'Подсказки: ' + session.helpCount;
+      });
+    }
+
+    const form = document.getElementById('missionForm');
+    if (form) {
+      form.addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        submitMissionAnswer();
+      });
+    }
+    const input = document.getElementById('missionInput');
+    if (input) {
+      input.addEventListener('input', function () {
+        session.typed = input.value;
+        clearMissionFlash();
+      });
+    }
+    document.querySelectorAll('#missionForm .letter-btn').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        activateLetterButton(btn, 'missionInput');
+        syncMissionTyped();
+        clearMissionFlash();
+      });
+    });
+    const clearBtn = document.getElementById('missionClearBtn');
+    if (clearBtn) {
+      clearBtn.addEventListener('click', function () {
+        const field = document.getElementById('missionInput');
+        if (!field) return;
+        field.value = '';
+        session.typed = '';
+        clearMissionFlash();
+        field.focus();
+      });
+    }
+
+    const nextBtn = document.getElementById('missionNextBtn');
+    if (nextBtn) nextBtn.addEventListener('click', advanceMission);
+
+    const retryBtn = document.getElementById('missionRetryBtn');
+    if (retryBtn) {
+      retryBtn.addEventListener('click', function () {
+        startMission(session.missionId);
+        window.scrollTo(0, 0);
+      });
+    }
+    const anotherBtn = document.getElementById('missionAnotherBtn');
+    if (anotherBtn) {
+      anotherBtn.addEventListener('click', function () {
+        renderMissionsHome();
+        window.scrollTo(0, 0);
+      });
+    }
+  }
+
+  /* ---------- ИИ-Собеседник: свободный диалог ---------- */
+
+  const AI_PROVIDERS = {
+    groq: {
+      id: 'groq',
+      title: 'Groq Free API',
+      model: 'llama-3.3-70b-versatile',
+      endpoint: 'https://api.groq.com/openai/v1/chat/completions',
+      site: 'https://groq.com'
+    },
+    github: {
+      id: 'github',
+      title: 'GitHub Models',
+      model: 'gpt-4o-mini',
+      endpoint: 'https://models.github.ai/inference/chat/completions',
+      fallbackEndpoint: 'https://models.inference.ai.azure.com/chat/completions',
+      site: 'https://azure.com'
+    }
+  };
+
+  const AI_TOPICS = [
+    { id: 'free', title: 'Свободный разговор', desc: 'О чём угодно: день, планы, увлечения, город', icon: 'phrasebook', role: 'Собеседник', scenario: 'Свободный разговор на любые бытовые темы. Поддерживай беседу, задавай вопросы о дне, планах, интересах и городе.' },
+    { id: 'grandma', title: 'Разговор с бабушкой', desc: 'Приветствие, здоровье, погода, дела и планы', icon: 'heart', role: 'Бабушка', scenario: 'Ты — латышская бабушка ученика. Веди тёплый семейный разговор: здоровье, погода, дела, планы и небольшие бытовые просьбы.' },
+    { id: 'cafe', title: 'В рижском кафе', desc: 'Заказ, уточнения, оплата', icon: 'coffee', role: 'Официант', scenario: 'Ты — официант в рижском кафе. Помоги ученику сделать заказ, уточнить детали и оплатить.' },
+    { id: 'shop', title: 'Магазин и покупки', desc: 'Наличие, цена, размер, пакет и оплата', icon: 'cart', role: 'Продавец', scenario: 'Ты — продавец в магазине. Помоги ученику с наличием товара, ценой, размером, пакетом и оплатой.' },
+    { id: 'station', title: 'На улице и вокзале', desc: 'Маршрут, остановка и покупка билета', icon: 'bus', role: 'Прохожий', scenario: 'Ты — прохожий или работник вокзала. Помоги ученику с маршрутом, остановкой и покупкой билета.' }
+  ];
+
+  const AI_LEVEL_LABELS = { A0: 'Базовый', A1: 'Уверенный', A2: 'Продвинутый' };
+  const AI_SPEECH_RATES = { A0: 0.85, A1: 1.0, A2: 1.05 };
+  const AI_LEVEL_GUIDE = {
+    A0: 'Уровень A0: говори очень коротко и просто, 1–2 коротких предложения, самые частые слова и простые формы. Задавай один простой вопрос.',
+    A1: 'Уровень A1: говори простыми связными предложениями, 1–3 предложения, обычная бытовая лексика, короткие уточнения. Задавай один вопрос.',
+    A2: 'Уровень A2: говори естественно и разговорно, 1–3 предложения, допустимы небольшие бытовые детали и разговорные обороты, но без канцеляризмов. Задавай один вопрос.'
+  };
+
+  let aiChatSession = null;
+  let aiTopicChoice = 'free';
+  let aiHomeError = '';
+
+  function normalizeAiProvider(value) {
+    return String(value == null ? '' : value).trim().toLowerCase() === 'github' ? 'github' : 'groq';
+  }
+
+  function sanitizeAiKey(value) {
+    return String(value == null ? '' : value).replace(/\s+/g, '').slice(0, 500);
+  }
+
+  function aiProviderConfig(value) {
+    return AI_PROVIDERS[normalizeAiProvider(value)] || AI_PROVIDERS.groq;
+  }
+
+  function aiTopicById(id) {
+    const key = String(id || '');
+    for (let i = 0; i < AI_TOPICS.length; i++) {
+      if (AI_TOPICS[i].id === key) return AI_TOPICS[i];
+    }
+    return null;
+  }
+
+  function aiProviderOptionsHtml(selected) {
+    const current = normalizeAiProvider(selected);
+    return ['groq', 'github'].map(function (id) {
+      const provider = AI_PROVIDERS[id];
+      return '<option value="' + id + '"' + (id === current ? ' selected' : '') + '>' + esc(provider.title) + ' · ' + esc(provider.model) + '</option>';
+    }).join('');
+  }
+
+  function aiLevelSpeechRate(level) {
+    return AI_SPEECH_RATES[normalizeLevel(level)] || 1.0;
+  }
+
+  function aiProviderLinkHtml(provider) {
+    return '<a class="link" id="aiProviderLink" href="' + esc(provider.site) + '" target="_blank" rel="noopener noreferrer">' + esc(provider.title) + ' →</a>';
+  }
+
+  function updateAiKeyBadge() {
+    const badge = document.getElementById('aiStartKeyBadge');
+    if (!badge) return;
+    const hasKey = !!sanitizeAiKey(state.settings && state.settings.aiApiKey);
+    badge.className = 'ai-key-badge' + (hasKey ? ' is-set' : '');
+    badge.textContent = hasKey ? 'ключ сохранён' : 'ключ не задан';
+  }
+
+  function updateAiProviderLink() {
+    const link = document.getElementById('aiProviderLink');
+    if (!link) return;
+    const provider = aiProviderConfig(state.settings && state.settings.aiProvider);
+    link.href = provider.site;
+    link.textContent = provider.title + ' →';
+  }
+
+  function syncAiSettingsInputs() {
+    const provider = normalizeAiProvider(state.settings && state.settings.aiProvider);
+    const key = sanitizeAiKey(state.settings && state.settings.aiApiKey);
+    ['aiProviderSelect', 'aiStartProvider'].forEach(function (id) {
+      const el = document.getElementById(id);
+      if (el) el.value = provider;
+    });
+    ['aiApiKeyInput', 'aiStartKey'].forEach(function (id) {
+      const el = document.getElementById(id);
+      if (el && el.value !== key) el.value = key;
+    });
+    updateAiKeyBadge();
+    updateAiProviderLink();
+  }
+
+  function saveAiSettings(providerValue, keyValue, showToast) {
+    const provider = normalizeAiProvider(providerValue);
+    const key = sanitizeAiKey(keyValue);
+    const changed = state.settings.aiProvider !== provider || state.settings.aiApiKey !== key;
+    state.settings.aiProvider = provider;
+    state.settings.aiApiKey = key;
+    if (changed || showToast) saveState();
+    syncAiSettingsInputs();
+    if (showToast) toast(key ? 'Настройки ИИ сохранены. Ключ — в этом браузере и Telegram CloudStorage' : 'Настройки ИИ сохранены. Ключ не задан');
+  }
+
+  function saveAiSettingsFromPanel(showToast) {
+    const providerEl = document.getElementById('aiProviderSelect');
+    const keyEl = document.getElementById('aiApiKeyInput');
+    if (!providerEl && !keyEl) return;
+    saveAiSettings(
+      providerEl ? providerEl.value : state.settings.aiProvider,
+      keyEl ? keyEl.value : state.settings.aiApiKey,
+      showToast
+    );
+  }
+
+  function saveAiSettingsFromStart(showToast) {
+    const providerEl = document.getElementById('aiStartProvider');
+    const keyEl = document.getElementById('aiStartKey');
+    if (!providerEl && !keyEl) return;
+    saveAiSettings(
+      providerEl ? providerEl.value : state.settings.aiProvider,
+      keyEl ? keyEl.value : state.settings.aiApiKey,
+      showToast
+    );
+  }
+
+  function bindAiSettingsControls() {
+    const provider = document.getElementById('aiProviderSelect');
+    const keyInput = document.getElementById('aiApiKeyInput');
+    const save = document.getElementById('aiSettingsSave');
+    if (provider) provider.addEventListener('change', function () { saveAiSettingsFromPanel(false); });
+    if (keyInput) keyInput.addEventListener('change', function () { saveAiSettingsFromPanel(false); });
+    if (save) save.addEventListener('click', function () { saveAiSettingsFromPanel(true); });
+    syncAiSettingsInputs();
+  }
+
+  function aiChatSystemPrompt(topic, level, userName) {
+    const lv = normalizeLevel(level);
+    const guide = AI_LEVEL_GUIDE[lv] || AI_LEVEL_GUIDE.A0;
+    const nameLine = userName
+      ? 'Имя ученика: ' + userName + '. Иногда обращайся к нему по имени, если это звучит естественно.'
+      : 'Имя ученика не указано. Обращайся нейтрально.';
+    return 'Ты — дружелюбный носитель латышского языка и ведёшь живой разговор с учеником. ' +
+      'Тема: «' + topic.title + '». ' + topic.scenario + '\n' +
+      'Уровень ученика: ' + lv + '. ' + guide + '\n' + nameLine + '\n' +
+      'Правила: отвечай естественно на латышском, коротко — 1–3 предложения, без сложных канцеляризмов; ' +
+      'подстраивай лексику и грамматику под уровень; в конце уместно задай один вопрос, чтобы разговор продолжался. ' +
+      'Не переключайся на русский, если ученик сам не попросил. Если ученик пишет по-русски, всё равно ответь по-латышски и мягко помоги сказать это по-латышски. ' +
+      'Не устраивай подробных исправлений в середине диалога — разбор будет в конце.\n' +
+      'Формат ответа: строго один JSON-объект без markdown и без ```: {"lv":"твоя реплика на латышском","ru":"точный перевод на русский"}.';
+  }
+
+  function aiAnalysisSystemPrompt(session) {
+    const name = session.userName ? ' Имя ученика: ' + session.userName + '.' : '';
+    return 'Ты — опытный преподаватель латышского языка. Разбери диалог ученика уровня ' + session.level + '.' + name +
+      ' Пиши по-русски. Оценивай только реплики ученика. Верни строго один JSON-объект без markdown и без ``` со структурой: ' +
+      '{"summary":"1–2 предложения общего вывода",' +
+      '"errors":[{"wrong":"реплика ученика с ошибкой","right":"исправленный вариант","explanation":"почему и что за ошибка"}],' +
+      '"natural":[{"original":"фраза ученика","better":"как сказал бы носитель"}],' +
+      '"words":[{"lv":"слово или фраза на латышском","ru":"перевод на русский"}]}. ' +
+      'В errors перечисли ВСЕ ошибки ученика: падежи, окончания, долготу гласных ā, ē, ī, ū, порядок слов и выбор слова; ' +
+      'в natural дай 2–4 более естественных варианта для фраз ученика; ' +
+      'в words дай 3–5 новых или проблемных слов/фраз именно из диалога. ' +
+      'Если ошибок нет, верни пустой массив errors. Не выдумывай ошибки и слова, которых не было.';
+  }
+
+  function aiTranscriptText(session) {
+    return session.messages.map(function (msg) {
+      return (msg.role === 'assistant' ? 'Собеседник' : 'Ученик') + ': ' +
+        (msg.role === 'assistant' ? msg.lv : msg.text);
+    }).join('\n');
+  }
+
+  function aiChatMessagesForApi(session) {
+    const topic = aiTopicById(session.topicId) || AI_TOPICS[0];
+    const messages = [{ role: 'system', content: aiChatSystemPrompt(topic, session.level, session.userName) }];
+    session.messages.forEach(function (msg) {
+      if (msg.role === 'assistant') messages.push({ role: 'assistant', content: msg.lv });
+      else if (msg.role === 'user') messages.push({ role: 'user', content: msg.text });
+    });
+    if (!session.messages.length) {
+      messages.push({ role: 'user', content: 'Начни разговор первым. Поздоровайся и задай один простой вопрос по теме.' });
+    }
+    return messages;
+  }
+
+  function aiErrorMessage(err) {
+    if (!err) return 'Не удалось получить ответ ИИ. Попробуй ещё раз.';
+    if (err.code === 'missing-key') return 'Не задан API-ключ. Открой настройки ИИ и вставь личный ключ.';
+    if (err.code === 'timeout') return 'ИИ не ответил вовремя. Проверь интернет и попробуй ещё раз.';
+    if (err.status === 401 || err.status === 403) return 'Ключ не подошёл или у него нет доступа к выбранной модели. Проверь ключ и провайдера.';
+    if (err.status === 429) return 'Провайдер ограничил частоту запросов. Подожди минуту и попробуй снова.';
+    if (err.status === 404) return 'Модель или адрес провайдера недоступны. Попробуй другого провайдера.';
+    return 'Не удалось связаться с ИИ. Проверь интернет, ключ и выбранного провайдера.';
+  }
+
+  function aiShouldFallback(err) {
+    if (!err) return false;
+    if (err.code === 'timeout' || err.code === 'missing-key') return false;
+    return err.status === 404 || err.status === 405 || !err.status;
+  }
+
+  function aiFetchCompletion(endpoint, key, payload) {
+    if (typeof fetch !== 'function') {
+      const err = new Error('fetch unavailable');
+      err.code = 'no-fetch';
+      return Promise.reject(err);
+    }
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = window.setTimeout(function () {
+      if (controller) controller.abort();
+    }, 40000);
+    return fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer ' + key
+      },
+      body: JSON.stringify(payload),
+      signal: controller ? controller.signal : undefined
+    }).then(function (response) {
+      return response.text().then(function (text) {
+        let data = null;
+        try { data = JSON.parse(text); } catch (e) { data = null; }
+        if (!response.ok) {
+          const serverMessage = data && ((data.error && data.error.message) || data.message || '');
+          const err = new Error(serverMessage || ('HTTP ' + response.status));
+          err.status = response.status;
+          err.serverMessage = serverMessage;
+          throw err;
+        }
+        if (!data) {
+          const err = new Error('Некорректный ответ API');
+          err.code = 'bad-response';
+          throw err;
+        }
+        const choice = data.choices && data.choices[0];
+        let content = '';
+        if (choice && choice.message) {
+          if (typeof choice.message.content === 'string') content = choice.message.content;
+          else if (Array.isArray(choice.message.content)) {
+            content = choice.message.content.map(function (part) {
+              if (typeof part === 'string') return part;
+              return part && typeof part.text === 'string' ? part.text : '';
+            }).join('');
+          }
+        }
+        if (!content) {
+          const err = new Error('Пустой ответ модели');
+          err.code = 'empty';
+          throw err;
+        }
+        return content;
+      });
+    }).then(function (result) {
+      window.clearTimeout(timer);
+      return result;
+    }, function (err) {
+      window.clearTimeout(timer);
+      if (err && err.name === 'AbortError') {
+        const timeoutError = new Error('timeout');
+        timeoutError.code = 'timeout';
+        throw timeoutError;
+      }
+      throw err;
+    });
+  }
+
+  function aiCompletion(messages, options) {
+    const provider = aiProviderConfig(state.settings && state.settings.aiProvider);
+    const key = sanitizeAiKey(state.settings && state.settings.aiApiKey);
+    if (!key) {
+      const err = new Error('missing key');
+      err.code = 'missing-key';
+      return Promise.reject(err);
+    }
+    const opts = options || {};
+    const payload = {
+      model: provider.model,
+      messages: messages,
+      temperature: opts.temperature != null ? opts.temperature : 0.7,
+      max_tokens: opts.maxTokens || 500
+    };
+    const endpoints = [provider.endpoint].concat(provider.fallbackEndpoint ? [provider.fallbackEndpoint] : []);
+    function attempt(index) {
+      return aiFetchCompletion(endpoints[index], key, payload).catch(function (err) {
+        if (index + 1 < endpoints.length && aiShouldFallback(err)) return attempt(index + 1);
+        throw err;
+      });
+    }
+    return attempt(0);
+  }
+
+  function parseAiJson(text) {
+    let raw = String(text == null ? '' : text).trim();
+    if (!raw) return null;
+    const fenced = raw.match(/```(?:json)?\s*([\s\S]*?)```/i);
+    if (fenced) raw = fenced[1].trim();
+    try { return JSON.parse(raw); } catch (e) { /* ищем JSON внутри текста */ }
+    const start = raw.indexOf('{');
+    const end = raw.lastIndexOf('}');
+    if (start !== -1 && end > start) {
+      try { return JSON.parse(raw.slice(start, end + 1)); } catch (e) { return null; }
+    }
+    return null;
+  }
+
+  function firstAiString(obj, keys) {
+    for (let i = 0; i < keys.length; i++) {
+      const value = obj && obj[keys[i]];
+      if (value != null && String(value).trim()) return String(value).trim();
+    }
+    return '';
+  }
+
+  function parseAiChatReply(raw) {
+    const text = String(raw == null ? '' : raw).trim();
+    const obj = parseAiJson(text);
+    if (obj && typeof obj === 'object') {
+      const lv = firstAiString(obj, ['lv', 'latvian', 'reply', 'text', 'answer']);
+      const ru = firstAiString(obj, ['ru', 'russian', 'translation', 'translate']);
+      if (lv) return { lv: lv, ru: ru };
+    }
+    const cleaned = text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+    const lvMatch = cleaned.match(/(?:^|\n)\s*(?:LV|LATVIAN|Латышский)\s*:\s*([\s\S]*?)(?=\n\s*(?:RU|RUSSIAN|Русский)\s*:|$)/i);
+    const ruMatch = cleaned.match(/(?:^|\n)\s*(?:RU|RUSSIAN|Русский)\s*:\s*([\s\S]*)$/i);
+    if (lvMatch) return { lv: lvMatch[1].trim(), ru: ruMatch ? ruMatch[1].trim() : '' };
+    return { lv: cleaned, ru: '' };
+  }
+
+  function normalizeAiErrorItem(item) {
+    if (typeof item === 'string') {
+      const text = item.trim();
+      return text ? { wrong: '', right: '', explanation: text } : null;
+    }
+    if (!item || typeof item !== 'object') return null;
+    const wrong = firstAiString(item, ['wrong', 'mistake', 'user', 'original', 'incorrect', 'error', 'phrase']);
+    const right = firstAiString(item, ['right', 'correct', 'correction', 'corrected', 'better', 'fix']);
+    const explanation = firstAiString(item, ['explanation', 'why', 'comment', 'note', 'reason', 'explain', 'rule']);
+    if (!wrong && !right && !explanation) return null;
+    return { wrong: wrong, right: right, explanation: explanation };
+  }
+
+  function normalizeAiNaturalItem(item) {
+    if (typeof item === 'string') {
+      const text = item.trim();
+      return text ? { original: '', better: text } : null;
+    }
+    if (!item || typeof item !== 'object') return null;
+    const original = firstAiString(item, ['original', 'source', 'phrase', 'user', 'from']);
+    const better = firstAiString(item, ['better', 'natural', 'improved', 'improvement', 'native', 'correct', 'to']);
+    if (!original && !better) return null;
+    return { original: original, better: better };
+  }
+
+  function normalizeAiWordItem(item) {
+    if (typeof item === 'string') {
+      const text = item.trim();
+      if (!text) return null;
+      const parts = text.split(/\s+[—–-]\s+/);
+      return { lv: parts[0].trim(), ru: parts.slice(1).join(' — ').trim(), added: false };
+    }
+    if (!item || typeof item !== 'object') return null;
+    const lv = firstAiString(item, ['lv', 'latvian', 'word', 'phrase', 'term', 'text']);
+    const ru = firstAiString(item, ['ru', 'russian', 'translation', 'meaning', 'gloss']);
+    if (!lv) return null;
+    return { lv: lv, ru: ru, added: false };
+  }
+
+  function parseAiAnalysis(raw) {
+    const text = String(raw == null ? '' : raw).trim();
+    const obj = parseAiJson(text);
+    if (!obj || typeof obj !== 'object') {
+      return text ? { summary: text, errors: [], natural: [], words: [], raw: true } : null;
+    }
+    const summary = firstAiString(obj, ['summary', 'overview', 'comment', 'conclusion']);
+    const errorsSource = Array.isArray(obj.errors) ? obj.errors : (Array.isArray(obj.mistakes) ? obj.mistakes : []);
+    const naturalSource = Array.isArray(obj.natural) ? obj.natural
+      : (Array.isArray(obj.naturalVersions) ? obj.naturalVersions : (Array.isArray(obj.improvements) ? obj.improvements : []));
+    const wordsSource = Array.isArray(obj.words) ? obj.words : (Array.isArray(obj.vocabulary) ? obj.vocabulary : []);
+    const errors = errorsSource.map(normalizeAiErrorItem).filter(Boolean);
+    const natural = naturalSource.map(normalizeAiNaturalItem).filter(Boolean);
+    const words = wordsSource.map(normalizeAiWordItem).filter(Boolean).slice(0, 5);
+    if (!summary && !errors.length && !natural.length && !words.length) {
+      return text ? { summary: text, errors: [], natural: [], words: [], raw: true } : null;
+    }
+    return {
+      summary: summary,
+      errors: errors,
+      natural: natural,
+      words: words,
+      raw: false
+    };
+  }
+
+  function aiHasUserMessages(session) {
+    return !!(session && session.messages && session.messages.some(function (msg) { return msg.role === 'user'; }));
+  }
+
+  function syncAiTyped() {
+    if (!aiChatSession) return;
+    const input = document.getElementById('aiInput');
+    if (input) aiChatSession.typed = input.value;
+  }
+
+  function scrollAiChatToBottom() {
+    window.requestAnimationFrame(function () {
+      const height = Math.max(
+        document.body ? document.body.scrollHeight : 0,
+        document.documentElement ? document.documentElement.scrollHeight : 0
+      );
+      window.scrollTo(0, height);
+    });
+  }
+
+  function aiSpeakMessage(text, level) {
+    if (text) speak(text, aiLevelSpeechRate(level));
+  }
+
+  function viewAiChatHome() {
+    const level = computeRealLevel().level;
+    const name = normalizeUserName(state.userName);
+    const provider = aiProviderConfig(state.settings && state.settings.aiProvider);
+    const key = sanitizeAiKey(state.settings && state.settings.aiApiKey);
+    const selectedTopic = aiTopicById(aiTopicChoice) || AI_TOPICS[0];
+    const topicCards = AI_TOPICS.map(function (topic) {
+      const active = topic.id === selectedTopic.id;
+      return '<button class="mission-card ai-topic-card' + (active ? ' active' : '') + '" type="button" data-ai-topic="' + esc(topic.id) + '" aria-pressed="' + (active ? 'true' : 'false') + '">' +
+        '<span class="mission-card-icon" aria-hidden="true">' + uiIcon(topic.icon) + '</span>' +
+        '<span class="mission-card-body">' +
+          '<span class="mission-card-kicker">Тема</span>' +
+          '<span class="mission-card-title">' + esc(topic.title) + '</span>' +
+          '<span class="mission-card-desc">' + esc(topic.desc) + '</span>' +
+        '</span>' +
+        '<span class="mission-card-go" aria-hidden="true">' + (active ? uiIcon('check') : uiIcon('arrowRight')) + '</span>' +
+      '</button>';
+    }).join('');
+    return '<section class="mission-run ai-home">' +
+      '<section class="mission-hub-hero ai-hero">' +
+        '<div class="mission-hub-copy">' +
+          '<div class="card-kicker">ИИ-тренажёр · бесплатный API</div>' +
+          '<h1>ИИ-Собеседник</h1>' +
+          '<p class="page-sub">Свободный диалог на латышском на выбранную тему. ИИ подстраивается под твой уровень, озвучивает реплики, а в конце подробно разбирает ошибки.</p>' +
+          '<div class="mission-hub-level-line">' +
+            '<span class="mission-level-dot" aria-hidden="true"></span>' +
+            '<span>Уровень: <b>' + esc(level) + '</b></span>' +
+            '<span class="mission-hub-level-meta">' + (name ? 'Имя: ' + esc(name) : 'Имя не задано') + '</span>' +
+            '<span class="mission-hub-level-meta">' + esc(provider.title) + ' · ' + esc(provider.model) + '</span>' +
+          '</div>' +
+        '</div>' +
+        '<span class="mission-hub-icon" aria-hidden="true">' + uiIcon('sparkles') + '</span>' +
+      '</section>' +
+      '<section class="card mission-level-card ai-setup-card">' +
+        '<div class="mission-level-head">' +
+          '<div><div class="card-kicker">Бесплатный API</div><h2>Подключение ИИ</h2></div>' +
+          '<span class="ai-key-badge' + (key ? ' is-set' : '') + '" id="aiStartKeyBadge">' + (key ? 'ключ сохранён' : 'ключ не задан') + '</span>' +
+        '</div>' +
+        '<div class="ai-setup-grid">' +
+          '<label class="ai-field" for="aiStartProvider"><span>Провайдер</span><select id="aiStartProvider" class="ai-select">' + aiProviderOptionsHtml(state.settings && state.settings.aiProvider) + '</select></label>' +
+          '<label class="ai-field" for="aiStartKey"><span>Личный API-ключ</span><input id="aiStartKey" class="type-input ai-key-input" type="password" placeholder="Вставь ключ Groq или GitHub" spellcheck="false" autocomplete="off" autocapitalize="off" value="' + esc(key) + '"></label>' +
+        '</div>' +
+        '<div class="type-actions ai-setup-actions">' +
+          '<button class="btn btn-secondary btn-small" id="aiStartSaveKey" type="button">Сохранить ключ</button>' +
+          aiProviderLinkHtml(provider) +
+        '</div>' +
+        '<p class="ai-setup-note">Ключ хранится только в этом браузере (localStorage) и Telegram CloudStorage. Он не попадает в код и репозиторий. Реплики отправляются выбранному провайдеру.</p>' +
+      '</section>' +
+      '<div class="section-head mission-section-head"><h2>Выбери тему</h2><span class="muted small">ИИ начнёт разговор первым</span></div>' +
+      '<div class="mission-grid ai-topic-grid">' + topicCards + '</div>' +
+      (aiHomeError ? '<p class="ai-chat-error" role="alert">' + esc(aiHomeError) + '</p>' : '') +
+      '<div class="ai-start-row">' +
+        '<button class="btn btn-primary btn-big" id="aiStartChatBtn" type="button">Начать диалог ' + uiIcon('arrowRight') + '</button>' +
+        '<span class="muted small">Уровень ' + esc(level) + (name ? ' · ' + esc(name) : '') + '</span>' +
+      '</div>' +
+    '</section>';
+  }
+
+  function renderAiChatHome() {
+    const app = document.getElementById('app');
+    if (!app) return;
+    hideWordInfo();
+    aiChatSession = null;
+    app.innerHTML = viewAiChatHome();
+    bindAiChatHomeEvents();
+    syncAiSettingsInputs();
+  }
+
+  function bindAiChatHomeEvents() {
+    const provider = document.getElementById('aiStartProvider');
+    const keyInput = document.getElementById('aiStartKey');
+    const saveBtn = document.getElementById('aiStartSaveKey');
+    const startBtn = document.getElementById('aiStartChatBtn');
+    if (provider) {
+      provider.addEventListener('change', function () {
+        saveAiSettingsFromStart(false);
+        aiHomeError = '';
+        renderAiChatHome();
+      });
+    }
+    if (keyInput) {
+      keyInput.addEventListener('change', function () {
+        saveAiSettingsFromStart(false);
+      });
+    }
+    if (saveBtn) {
+      saveBtn.addEventListener('click', function () {
+        saveAiSettingsFromStart(true);
+        if (sanitizeAiKey(state.settings.aiApiKey)) aiHomeError = '';
+        renderAiChatHome();
+      });
+    }
+    document.querySelectorAll('[data-ai-topic]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        saveAiSettingsFromStart(false);
+        aiTopicChoice = btn.getAttribute('data-ai-topic') || 'free';
+        aiHomeError = '';
+        renderAiChatHome();
+      });
+    });
+    if (startBtn) {
+      startBtn.addEventListener('click', function () {
+        saveAiSettingsFromStart(false);
+        if (!sanitizeAiKey(state.settings.aiApiKey)) {
+          aiHomeError = 'Сначала вставь личный API-ключ Groq или GitHub — без него ИИ не ответит.';
+          renderAiChatHome();
+          const field = document.getElementById('aiStartKey');
+          if (field) field.focus();
+          return;
+        }
+        aiHomeError = '';
+        startAiChat(aiTopicChoice);
+      });
+    }
+  }
+
+  function startAiChat(topicId) {
+    const topic = aiTopicById(topicId) || AI_TOPICS[0];
+    if (!sanitizeAiKey(state.settings && state.settings.aiApiKey)) {
+      aiHomeError = 'Сначала вставь личный API-ключ Groq или GitHub — без него ИИ не ответит.';
+      renderAiChatHome();
+      return;
+    }
+    aiTopicChoice = topic.id;
+    aiChatSession = {
+      topicId: topic.id,
+      level: computeRealLevel().level,
+      userName: normalizeUserName(state.userName),
+      messages: [],
+      busy: false,
+      error: '',
+      typed: '',
+      finishing: false,
+      finished: false,
+      analysis: null,
+      analysisError: '',
+      startedAt: Date.now()
+    };
+    renderAiChatSession();
+    window.scrollTo(0, 0);
+    requestAiReply();
+  }
+
+  function aiMessageHtml(msg, session, topic) {
+    if (msg.role === 'user') {
+      return '<div class="ai-msg user">' +
+        '<span class="ai-avatar ai-avatar-user" aria-hidden="true">' + uiIcon('user') + '</span>' +
+        '<div class="ai-bubble ai-bubble-user">' +
+          '<div class="ai-bubble-role">Ты</div>' +
+          '<div class="ai-bubble-lv">' + esc(msg.text) + '</div>' +
+        '</div>' +
+      '</div>';
+    }
+    const ru = String(msg.ru || '').trim();
+    return '<div class="ai-msg ai">' +
+      '<span class="ai-avatar ai-avatar-bot" aria-hidden="true">' + uiIcon('sparkles') + '</span>' +
+      '<div class="ai-bubble">' +
+        '<div class="ai-bubble-role">' + esc(topic.role || 'Собеседник') + '</div>' +
+        '<div class="ai-bubble-lv" lang="lv">' + lvPhraseHtml(msg.lv) + '</div>' +
+        (ru
+          ? '<details class="ai-translation"><summary>' + uiIcon('eye') + 'Перевод</summary><p>' + esc(ru) + '</p></details>'
+          : '') +
+        '<button class="btn btn-ghost btn-small ai-repeat-btn" type="button" data-speak="' + esc(msg.lv) + '" data-rate="' + aiLevelSpeechRate(session.level) + '">' + uiIcon('volume') + 'Повторить</button>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function aiTypingHtml() {
+    return '<div class="ai-msg ai">' +
+      '<span class="ai-avatar ai-avatar-bot" aria-hidden="true">' + uiIcon('sparkles') + '</span>' +
+      '<div class="ai-bubble ai-typing" role="status">' +
+        '<span class="ai-typing-dots" aria-hidden="true"><i></i><i></i><i></i></span>' +
+        '<span>Собеседник печатает…</span>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function aiAnalysisSectionsHtml(analysis) {
+    const errors = analysis.errors || [];
+    const natural = analysis.natural || [];
+    const words = analysis.words || [];
+    let html = '<div class="ai-analysis-section">' +
+      '<h3>Ошибки и исправления</h3>' +
+      (errors.length
+        ? '<div class="ai-analysis-list">' + errors.map(function (item) {
+            return '<div class="ai-error-item">' +
+              (item.wrong ? '<div class="ai-error-wrong"><span>Ты:</span> ' + esc(item.wrong) + '</div>' : '') +
+              (item.right ? '<div class="ai-error-right"><span>Правильно:</span> ' + esc(item.right) + '</div>' : '') +
+              (item.explanation ? '<div class="ai-error-explain">' + esc(item.explanation) + '</div>' : '') +
+            '</div>';
+          }).join('') + '</div>'
+        : '<p class="ai-analysis-empty">Ошибок не найдено — отличная работа!</p>') +
+    '</div>';
+    html += '<div class="ai-analysis-section">' +
+      '<h3>Как сказал бы носитель</h3>' +
+      (natural.length
+        ? '<div class="ai-analysis-list">' + natural.map(function (item) {
+            return '<div class="ai-natural-item">' +
+              (item.original ? '<div class="ai-natural-original">' + esc(item.original) + '</div>' : '') +
+              (item.better ? '<div class="ai-natural-better">' + esc(item.better) + '</div>' : '') +
+            '</div>';
+          }).join('') + '</div>'
+        : '<p class="ai-analysis-empty">Фразы уже звучат естественно.</p>') +
+    '</div>';
+    html += '<div class="ai-analysis-section">' +
+      '<h3>Слова для повторения</h3>' +
+      (words.length
+        ? '<div class="ai-word-list">' + words.map(function (word, index) {
+            return '<div class="ai-word-row">' +
+              '<div class="ai-word-main"><b>' + esc(word.lv) + '</b>' + (word.ru ? '<span>' + esc(word.ru) + '</span>' : '') + '</div>' +
+              '<button class="btn btn-secondary btn-small ai-word-add" type="button" data-ai-word-index="' + index + '"' + (word.added ? ' disabled' : '') + '>' +
+                (word.added ? '✓ В повторении' : 'Добавить в повторение') +
+              '</button>' +
+            '</div>';
+          }).join('') + '</div>'
+        : '<p class="ai-analysis-empty">Новых слов для повторения не найдено.</p>') +
+      (words.length ? '<div class="ai-analysis-foot"><a class="link" href="#/review">Открыть повторение →</a></div>' : '') +
+    '</div>';
+    return html;
+  }
+
+  function aiAnalysisHtml(session) {
+    if (session.finishing) {
+      return '<section class="card ai-analysis ai-analysis-loading">' +
+        '<div class="card-kicker">Разбор диалога</div>' +
+        '<div class="ai-analysis-head">' +
+          '<span class="ai-analysis-spinner" aria-hidden="true"></span>' +
+          '<div><h2>Разбираю ошибки…</h2><p class="muted small">ИИ читает переписку и готовит исправления, естественные варианты и слова для повторения.</p></div>' +
+        '</div>' +
+      '</section>';
+    }
+    if (session.analysisError) {
+      return '<section class="card ai-analysis ai-analysis-error">' +
+        '<div class="card-kicker">Разбор диалога</div>' +
+        '<h2>Не получилось</h2>' +
+        '<p class="ai-chat-error" role="alert">' + esc(session.analysisError) + '</p>' +
+        '<button class="btn btn-secondary" id="aiRetryAnalysisBtn" type="button">Попробовать снова</button>' +
+      '</section>';
+    }
+    if (!session.analysis) return '';
+    const analysis = session.analysis;
+    if (analysis.raw) {
+      return '<section class="card ai-analysis">' +
+        '<div class="card-kicker">Разбор диалога</div>' +
+        '<h2>Комментарий преподавателя</h2>' +
+        '<div class="ai-analysis-raw">' + esc(analysis.summary).replace(/\n/g, '<br>') + '</div>' +
+      '</section>';
+    }
+    return '<section class="card ai-analysis">' +
+      '<div class="card-kicker">Разбор диалога</div>' +
+      '<h2>Что получилось и что улучшить</h2>' +
+      (analysis.summary ? '<p class="ai-analysis-summary">' + esc(analysis.summary) + '</p>' : '') +
+      aiAnalysisSectionsHtml(analysis) +
+    '</section>';
+  }
+
+  function aiComposerHtml(session) {
+    const busy = !!session.busy;
+    const hasUser = aiHasUserMessages(session);
+    return '<section class="card ai-composer">' +
+      '<form id="aiChatForm" class="mission-answer-form" autocomplete="off">' +
+        '<label class="mission-input-label" for="aiInput">Твоя реплика по-латышски</label>' +
+        '<input class="type-input mission-input" id="aiInput" type="text" lang="lv" maxlength="600" placeholder="Напиши по-латышски…" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" enterkeyhint="send" value="' + esc(session.typed || '') + '"' + (busy ? ' disabled' : '') + '>' +
+        '<div class="mission-keyboard-head"><span>Латышская клавиатура · 33 буквы</span><span>Enter — отправить</span></div>' +
+        '<div class="letters" aria-label="Латышская клавиатура из 33 букв">' + letterButtonsHtml('aiInput', busy) + '</div>' +
+        '<div class="type-actions mission-form-actions">' +
+          '<button class="btn btn-primary" id="aiSendBtn" type="submit"' + (busy ? ' disabled' : '') + '>' + (busy ? 'Ждём ответ…' : 'Отправить') + '</button>' +
+        '</div>' +
+      '</form>' +
+      '<div class="ai-composer-finish">' +
+        '<button class="btn btn-ghost btn-small" type="button" data-ai-finish="1"' + (hasUser && !busy ? '' : ' disabled') + '>Завершить и разобрать все ошибки</button>' +
+      '</div>' +
+    '</section>';
+  }
+
+  function viewAiChatSession(session) {
+    const topic = aiTopicById(session.topicId) || AI_TOPICS[0];
+    const provider = aiProviderConfig(state.settings && state.settings.aiProvider);
+    const hasUser = aiHasUserMessages(session);
+    const canFinish = hasUser && !session.busy && !session.finishing && !session.finished;
+    const messagesHtml = session.messages.map(function (msg) { return aiMessageHtml(msg, session, topic); }).join('');
+    const typingHtml = session.busy ? aiTypingHtml() : '';
+    const errorHtml = session.error
+      ? '<div class="ai-chat-error" role="alert"><span>' + esc(session.error) + '</span>' +
+        (!session.busy ? '<button class="btn btn-ghost btn-small" id="aiRetryBtn" type="button">Повторить</button>' : '') +
+      '</div>'
+      : '';
+    const finishControl = session.finished
+      ? '<span class="ai-finished-badge">' + uiIcon('check') + 'Разбор готов</span>'
+      : '<button class="btn btn-secondary btn-small ai-finish-btn" type="button" data-ai-finish="1"' + (canFinish ? '' : ' disabled') + '>' +
+          (session.finishing ? 'Разбираю ошибки…' : 'Завершить и разобрать все ошибки') +
+        '</button>';
+    return '<section class="mission-run ai-chat-session">' +
+      '<div class="mission-run-top ai-chat-top">' +
+        '<button class="mission-back" id="aiBackBtn" type="button">← К темам</button>' +
+        '<div class="ai-chat-top-actions">' +
+          '<span class="mission-level-chip"><span class="mission-level-dot" aria-hidden="true"></span>' + esc(session.level) + ' · ' + esc(AI_LEVEL_LABELS[normalizeLevel(session.level)] || '') + '</span>' +
+          finishControl +
+        '</div>' +
+      '</div>' +
+      '<div class="mission-run-head ai-chat-head">' +
+        '<span class="mission-run-icon" aria-hidden="true">' + uiIcon(topic.icon) + '</span>' +
+        '<div>' +
+          '<div class="card-kicker">ИИ-Собеседник · ' + esc(provider.title) + ' · ' + esc(provider.model) + '</div>' +
+          '<h1>' + esc(topic.title) + '</h1>' +
+          '<p class="page-sub">' + esc(topic.desc) + ' · ' + esc(topic.role) + (session.userName ? ' · обращение: ' + esc(session.userName) : '') + '</p>' +
+        '</div>' +
+      '</div>' +
+      '<section class="card ai-thread-card">' +
+        '<div class="ai-thread">' +
+          messagesHtml +
+          typingHtml +
+          (!session.messages.length && !session.busy ? '<p class="ai-empty">Собеседник ещё не начал диалог.</p>' : '') +
+        '</div>' +
+        errorHtml +
+      '</section>' +
+      aiAnalysisHtml(session) +
+      (!session.finished && !session.finishing ? aiComposerHtml(session) : '') +
+      (session.finished
+        ? '<div class="ai-done-actions">' +
+            '<button class="btn btn-primary" id="aiRestartBtn" type="button">Новый диалог</button>' +
+            '<button class="btn btn-secondary" id="aiBackHomeBtn" type="button">К темам</button>' +
+            '<a class="btn btn-ghost" href="#/review">Повторение →</a>' +
+          '</div>'
+        : '') +
+    '</section>';
+  }
+
+  function renderAiChatSession() {
+    const app = document.getElementById('app');
+    if (!app) return;
+    const session = aiChatSession;
+    if (!session) {
+      renderAiChatHome();
+      return;
+    }
+    hideWordInfo();
+    app.innerHTML = viewAiChatSession(session);
+    bindAiChatSessionEvents();
+  }
+
+  function requestAiReply() {
+    const session = aiChatSession;
+    if (!session || session.busy || session.finishing || session.finished) return;
+    if (!sanitizeAiKey(state.settings && state.settings.aiApiKey)) {
+      session.error = aiErrorMessage({ code: 'missing-key' });
+      renderAiChatSession();
+      return;
+    }
+    session.busy = true;
+    session.error = '';
+    renderAiChatSession();
+    scrollAiChatToBottom();
+    aiCompletion(aiChatMessagesForApi(session), { maxTokens: 500, temperature: 0.75 }).then(function (content) {
+      if (aiChatSession !== session) return;
+      const reply = parseAiChatReply(content);
+      if (!reply || !reply.lv) throw new Error('empty-reply');
+      session.messages.push({ role: 'assistant', lv: reply.lv, ru: reply.ru || '' });
+      session.busy = false;
+      renderAiChatSession();
+      scrollAiChatToBottom();
+      aiSpeakMessage(reply.lv, session.level);
+    }).catch(function (err) {
+      if (aiChatSession !== session) return;
+      session.busy = false;
+      session.error = aiErrorMessage(err);
+      renderAiChatSession();
+      scrollAiChatToBottom();
+    });
+  }
+
+  function retryAiReply() {
+    const session = aiChatSession;
+    if (!session || session.busy) return;
+    requestAiReply();
+  }
+
+  function sendAiChatMessage(raw) {
+    const session = aiChatSession;
+    if (!session || session.busy || session.finishing || session.finished) return;
+    const text = String(raw == null ? '' : raw).replace(/\s+/g, ' ').trim().slice(0, 600);
+    if (!text) {
+      toast('Напиши реплику по-латышски');
+      return;
+    }
+    session.messages.push({ role: 'user', text: text });
+    session.typed = '';
+    session.error = '';
+    session.analysisError = '';
+    renderAiChatSession();
+    requestAiReply();
+    scrollAiChatToBottom();
+  }
+
+  function finishAiChat() {
+    const session = aiChatSession;
+    if (!session || session.finishing || session.finished) return;
+    if (session.busy) {
+      toast('Дождись ответа собеседника');
+      return;
+    }
+    if (!aiHasUserMessages(session)) {
+      session.analysisError = 'Сначала напиши хотя бы одну реплику — ИИ разберёт именно твои ответы.';
+      renderAiChatSession();
+      return;
+    }
+    if (!sanitizeAiKey(state.settings && state.settings.aiApiKey)) {
+      session.analysisError = aiErrorMessage({ code: 'missing-key' });
+      renderAiChatSession();
+      return;
+    }
+    syncAiTyped();
+    session.finishing = true;
+    session.analysisError = '';
+    session.error = '';
+    renderAiChatSession();
+    scrollAiChatToBottom();
+    const messages = [
+      { role: 'system', content: aiAnalysisSystemPrompt(session) },
+      { role: 'user', content: 'Ниже весь диалог для разбора. Проверяй только реплики ученика.\n\n' + aiTranscriptText(session) + '\n\nВерни только JSON.' }
+    ];
+    aiCompletion(messages, { maxTokens: 1600, temperature: 0.2 }).then(function (content) {
+      if (aiChatSession !== session) return;
+      const analysis = parseAiAnalysis(content);
+      if (!analysis) {
+        session.finishing = false;
+        session.analysisError = 'ИИ вернул разбор в неожиданном формате. Попробуй ещё раз.';
+        renderAiChatSession();
+        return;
+      }
+      session.analysis = analysis;
+      session.finishing = false;
+      session.finished = true;
+      renderAiChatSession();
+      scrollAiChatToBottom();
+      playSfx('fanfare');
+    }).catch(function (err) {
+      if (aiChatSession !== session) return;
+      session.finishing = false;
+      session.analysisError = aiErrorMessage(err);
+      renderAiChatSession();
+      scrollAiChatToBottom();
+    });
+  }
+
+  function addAiWordToReview(lv, ru) {
+    const text = String(lv == null ? '' : lv).trim();
+    if (!text) return false;
+    const cleanRu = String(ru == null ? '' : ru).trim();
+    const found = resolveUnknownWord(text, '');
+    if (found && found.entry && !found.entry.custom) {
+      if (isEntrySavedForReview(found.entry.id)) {
+        toast('Слово уже добавлено в повторение');
+        return true;
+      }
+      addEntryToReview(found.entry);
+      toast('Добавлено в повторение и избранное');
+      return true;
+    }
+    const entry = getOrCreateCustomEntry(text, {
+      ru: cleanRu || (found && found.ru) || '',
+      transcription: found && found.transcription ? found.transcription : '',
+      lessonId: '',
+      parentEntry: null,
+      kind: /\s/.test(text) ? 'phrase' : 'word'
+    });
+    if (!entry) return false;
+    if (isEntrySavedForReview(entry.id)) {
+      toast('Слово уже добавлено в повторение');
+      return true;
+    }
+    addEntryToReview(entry);
+    toast('Добавлено в повторение и избранное');
+    return true;
+  }
+
+  function bindAiChatSessionEvents() {
+    const session = aiChatSession;
+    if (!session) return;
+    const backBtn = document.getElementById('aiBackBtn');
+    if (backBtn) {
+      backBtn.addEventListener('click', function () {
+        renderAiChatHome();
+        window.scrollTo(0, 0);
+      });
+    }
+    document.querySelectorAll('[data-ai-finish]').forEach(function (btn) {
+      btn.addEventListener('click', finishAiChat);
+    });
+    const form = document.getElementById('aiChatForm');
+    const input = document.getElementById('aiInput');
+    if (form) {
+      form.addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        if (!aiChatSession || aiChatSession.busy) return;
+        sendAiChatMessage(input ? input.value : '');
+      });
+    }
+    if (input) {
+      input.addEventListener('input', function () {
+        syncAiTyped();
+      });
+    }
+    document.querySelectorAll('#aiChatForm .letter-btn').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        activateLetterButton(btn, 'aiInput');
+        syncAiTyped();
+      });
+    });
+    const retryBtn = document.getElementById('aiRetryBtn');
+    if (retryBtn) retryBtn.addEventListener('click', retryAiReply);
+    const retryAnalysis = document.getElementById('aiRetryAnalysisBtn');
+    if (retryAnalysis) retryAnalysis.addEventListener('click', finishAiChat);
+    const restartBtn = document.getElementById('aiRestartBtn');
+    if (restartBtn) {
+      restartBtn.addEventListener('click', function () {
+        startAiChat(session.topicId);
+        window.scrollTo(0, 0);
+      });
+    }
+    const backHomeBtn = document.getElementById('aiBackHomeBtn');
+    if (backHomeBtn) {
+      backHomeBtn.addEventListener('click', function () {
+        renderAiChatHome();
+        window.scrollTo(0, 0);
+      });
+    }
+    document.querySelectorAll('[data-ai-word-index]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        const current = aiChatSession;
+        if (!current || !current.analysis || !Array.isArray(current.analysis.words)) return;
+        const index = Number(btn.getAttribute('data-ai-word-index'));
+        const word = current.analysis.words[index];
+        if (!word || word.added) return;
+        if (addAiWordToReview(word.lv, word.ru)) {
+          word.added = true;
+          btn.textContent = '✓ В повторении';
+          btn.disabled = true;
+        }
+      });
+    });
+  }
+
   function boot() {
     if (!location.hash || location.hash === '#') {
       try { history.replaceState(null, '', '#/home'); } catch (e) { location.hash = '#/home'; }
@@ -7114,6 +9660,7 @@
       } catch (e) { /* некоторые браузеры не поддерживают событие */ }
     }
 
+    bindAiSettingsControls();
     renderRoute();
     setTimeout(initCloudSync, 300);
   }
